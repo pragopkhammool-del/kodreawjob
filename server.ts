@@ -46,6 +46,7 @@ import {
   generateExpatGrossUpWorkbook,
   generatePayrollTaxTemplateBuffer,
 } from './src/services/payrollTaxExcelGenerator.ts';
+import { generateArticleFileBuffer } from './src/services/ewfExcelGenerator.ts';
 import {
   chatMarketplaceAssistant,
   generateProductDescriptionAI,
@@ -1292,6 +1293,33 @@ async function startServer() {
     } catch (error) {
       console.error('Payroll tax template download failed:', error);
       res.status(500).json({ error: 'ไม่สามารถดาวน์โหลดไฟล์ตัวอย่างได้ในขณะนี้' });
+    }
+  });
+
+  // Public free download for article-attached Excel (.xlsx) workbooks (e.g. EWF 2570 HR kits)
+  app.get('/api/article-files/:slug/download', async (req, res) => {
+    try {
+      const slug = String(req.params.slug || '').trim();
+      if (!/^[a-z0-9-]+$/.test(slug) || slug.length > 80) {
+        return res.status(400).json({ error: 'รหัสไฟล์เอกสารไม่ถูกต้อง' });
+      }
+
+      const generated = await generateArticleFileBuffer(slug);
+      if (!generated) {
+        return res.status(404).json({ error: 'ไม่พบไฟล์เอกสารที่ร้องขอ' });
+      }
+
+      const safeFilename = generated.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(generated.buffer);
+    } catch (error) {
+      console.error('Article file download failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถดาวน์โหลดไฟล์เอกสารได้ในขณะนี้' });
     }
   });
 

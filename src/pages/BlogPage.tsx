@@ -5,14 +5,24 @@ import {
   BookOpen,
   Check,
   Copy,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
   FileText,
   Lightbulb,
+  Loader2,
+  MessageSquareQuote,
   Search,
   TriangleAlert,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ARTICLES_DATA, ArticleItem } from '../data/articlesData';
+import {
+  ARTICLES_DATA,
+  ArticleAttachment,
+  ArticleItem,
+} from '../data/articlesData';
 import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
+import { resolveApiUrl } from '../lib/catalogClient';
 
 interface BlogPageProps {
   slug?: string;
@@ -52,8 +62,10 @@ function ArticleCover({
 }
 
 function ArticleDetailView({ article }: { article: ArticleItem }) {
-  const { navigate, showToast } = useApp();
+  const { navigate, showToast, trackLinkClick } = useApp();
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [downloadingSlug, setDownloadingSlug] = useState<string | null>(null);
+  const [downloadedSlugs, setDownloadedSlugs] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -62,8 +74,46 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
   const handleCopyCommand = (code: string) => {
     navigator.clipboard?.writeText(code);
     setCopiedCmd(code);
-    showToast({ type: 'success', title: 'คัดลอกคำสั่งแล้ว' });
+    showToast({ type: 'success', title: 'คัดลอกข้อความแล้ว' });
     setTimeout(() => setCopiedCmd(null), 2000);
+  };
+
+  const handleDownloadAttachment = async (file: ArticleAttachment) => {
+    if (downloadingSlug) return;
+    setDownloadingSlug(file.slug);
+    try {
+      const res = await fetch(resolveApiUrl(file.downloadUrl));
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (
+        !res.ok ||
+        (!contentType.includes('spreadsheetml') && !contentType.includes('octet-stream'))
+      ) {
+        throw new Error('Download endpoint returned non-Excel response');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      setDownloadedSlugs((prev) => ({ ...prev, [file.slug]: true }));
+      trackLinkClick(`article_file_${file.slug}`, file.filename, file.downloadUrl);
+      showToast({
+        type: 'success',
+        title: `ดาวน์โหลด ${file.filename} สำเร็จ (เปิดใน Excel / Google Sheets ได้ทันที)`,
+      });
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'ไม่สามารถดาวน์โหลดไฟล์ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
+      });
+    } finally {
+      setDownloadingSlug(null);
+    }
   };
 
   const baseArticleLikes = Math.max(6, Math.min(45, Math.round((Number(String(article.views).replace(/[^0-9]/g, '')) || 30) * 0.25)));
@@ -140,6 +190,36 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
               </div>
             </header>
 
+            {/* Source HR Question Quote Card (if Q&A article) */}
+            {article.sourceQuestion && (
+              <section className="rounded-2xl bg-stone-50 dark:bg-[#261D18] border border-orange-200/80 dark:border-orange-900/50 p-5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-700 dark:text-orange-400">
+                    <MessageSquareQuote className="w-4 h-4" />
+                    คำถามต้นทางจากเพื่อนสมาชิก HR
+                  </p>
+                  {article.attachments && article.attachments.length > 0 && (
+                    <a
+                      href="#article-attachments"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        document
+                          .getElementById('article-attachments')
+                          ?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      ข้ามไปโหลด {article.attachments.length} ไฟล์ Excel ฟรี
+                    </a>
+                  )}
+                </div>
+                <blockquote className="text-sm sm:text-base font-medium text-[#1E1B18] dark:text-orange-50 leading-relaxed">
+                  “{article.sourceQuestion}”
+                </blockquote>
+              </section>
+            )}
+
             {/* Key Highlights Summary */}
             <section className="rounded-2xl bg-[#FFF7ED] dark:bg-[#2A201B] border border-orange-200/80 dark:border-orange-900/40 p-5 space-y-3">
               <h2 className="font-display font-bold text-sm sm:text-base text-[#1E1B18] dark:text-orange-50">
@@ -149,7 +229,7 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
                 {article.highlights.map((hl, idx) => (
                   <li key={idx} className="flex items-start gap-2.5">
                     <span className="font-mono tabular-nums font-bold text-orange-600 dark:text-orange-400 mt-0.5">
-                      0{idx + 1}.
+                      {String(idx + 1).padStart(2, '0')}.
                     </span>
                     <span className="leading-relaxed">{hl}</span>
                   </li>
@@ -301,20 +381,24 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
 
                   {sec.commandBlock && (
                     <div className="rounded-xl bg-[#1E1B18] text-orange-100 p-4 space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-3">
                         <span className="text-xs font-mono text-stone-400">
                           {sec.commandBlock.label}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyCommand(sec.commandBlock!.code)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-orange-300 hover:text-orange-200"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-orange-300 hover:text-orange-200 shrink-0"
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                          คัดลอก
+                          {copiedCmd === sec.commandBlock.code ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          {copiedCmd === sec.commandBlock.code ? 'คัดลอกแล้ว' : 'คัดลอก'}
                         </button>
                       </div>
-                      <pre className="text-xs font-mono overflow-x-auto whitespace-pre-wrap">
+                      <pre className="text-xs font-sans sm:font-mono overflow-x-auto whitespace-pre-wrap leading-relaxed">
                         {sec.commandBlock.code}
                       </pre>
                     </div>
@@ -346,6 +430,127 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
                 </section>
               ))}
             </div>
+
+            {/* Downloadable Excel Attachments & Official Reference Links */}
+            {((article.attachments && article.attachments.length > 0) ||
+              (article.externalLinks && article.externalLinks.length > 0)) && (
+              <section
+                id="article-attachments"
+                className="scroll-mt-24 pt-6 border-t border-orange-200/80 dark:border-orange-900/40 space-y-5"
+              >
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
+                    <FileSpreadsheet className="w-4 h-4" />
+                    ไฟล์ตัวอย่าง Excel (.xlsx) ผูกสูตรคำนวณจริง · ดาวน์โหลดฟรี
+                  </p>
+                  <h2 className="font-display font-bold text-xl sm:text-2xl text-[#1E1B18] dark:text-orange-50">
+                    ไฟล์และเอกสารที่เกี่ยวข้อง ({article.attachments?.length ?? 0} ไฟล์พร้อมใช้)
+                  </h2>
+                  <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
+                    เปิดใช้งานใน Microsoft Excel หรือนำเข้า Google Sheets ได้ทันที ช่องสีเหลืองอ่อนสามารถกรอกแก้ไขตัวเลขได้ทุกช่อง
+                  </p>
+                </div>
+
+                {article.attachments && article.attachments.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {article.attachments.map((file) => {
+                      const isDownloading = downloadingSlug === file.slug;
+                      const isDone = Boolean(downloadedSlugs[file.slug]);
+                      const displayDownloads = file.downloads + (isDone ? 1 : 0);
+
+                      return (
+                        <div
+                          key={file.slug}
+                          className="rounded-2xl bg-[#FFFDF9] dark:bg-[#241C18] border border-orange-200/80 dark:border-orange-900/40 p-5 flex flex-col justify-between gap-4 hover:border-orange-400 transition-colors"
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                                {file.code}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-semibold text-[#1E1B18] dark:text-orange-100">
+                                {file.format}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{file.fileSize}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{displayDownloads} โหลด</span>
+                            </div>
+
+                            <h3 className="font-display font-bold text-sm sm:text-base text-[#1E1B18] dark:text-orange-50 leading-snug">
+                              {file.title}
+                            </h3>
+
+                            <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                              {file.description}
+                            </p>
+
+                            <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                              <span className="font-semibold text-stone-700 dark:text-stone-300">
+                                ชีตภายใน ({file.sheets.length}):
+                              </span>{' '}
+                              {file.sheets.join(' · ')}
+                            </p>
+                          </div>
+
+                          <div className="pt-3 border-t border-orange-100 dark:border-orange-900/30 flex items-center justify-between gap-3">
+                            <span className="text-[11px] font-mono text-stone-400 truncate">
+                              {file.filename}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadAttachment(file)}
+                              disabled={Boolean(downloadingSlug)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                            >
+                              {isDownloading ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : isDone ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5" />
+                              )}
+                              {isDownloading
+                                ? 'กำลังสร้างไฟล์...'
+                                : isDone
+                                  ? 'โหลดอีกครั้ง'
+                                  : 'ดาวน์โหลดฟรี'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {article.externalLinks && article.externalLinks.length > 0 && (
+                  <div className="rounded-2xl bg-stone-50 dark:bg-[#261D18] border border-orange-200/70 dark:border-orange-900/40 p-5 space-y-3">
+                    <h3 className="font-display font-bold text-sm text-[#1E1B18] dark:text-orange-50">
+                      ช่องทางและลิงก์หน่วยงานราชการที่เกี่ยวข้อง
+                    </h3>
+                    <div className="divide-y divide-orange-100 dark:divide-orange-900/30">
+                      {article.externalLinks.map((link) => (
+                        <div key={link.label} className="py-2.5 first:pt-0 last:pb-0 space-y-0.5">
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline"
+                          >
+                            <span>{link.label}</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                          <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+                            {link.note}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Bottom Share & Like Bar */}
             <div className="pt-6 border-t border-orange-100 dark:border-orange-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -403,11 +608,26 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
                   className="block text-xs sm:text-sm text-stone-600 dark:text-stone-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors leading-snug"
                 >
                   <span className="font-mono tabular-nums text-orange-500 mr-1.5">
-                    0{idx + 1}.
+                    {String(idx + 1).padStart(2, '0')}.
                   </span>
                   {sec.heading}
                 </a>
               ))}
+              {article.attachments && article.attachments.length > 0 && (
+                <a
+                  href="#article-attachments"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document
+                      .getElementById('article-attachments')
+                      ?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="pt-2 mt-2 border-t border-orange-100 dark:border-orange-900/30 flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:underline leading-snug"
+                >
+                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  ไฟล์ Excel ฟรี ({article.attachments.length} ไฟล์)
+                </a>
+              )}
             </nav>
           </div>
 
@@ -471,6 +691,9 @@ export function BlogPage({ slug }: BlogPageProps) {
     );
   };
 
+  const totalLatestCount = ARTICLES_DATA.filter((a) => a.section === 'latest').length;
+  const totalRecommendedCount = ARTICLES_DATA.filter((a) => a.section === 'recommended').length;
+
   const latestArticles = ARTICLES_DATA.filter(
     (a) => a.section === 'latest' && matchesQuery(a)
   );
@@ -509,7 +732,7 @@ export function BlogPage({ slug }: BlogPageProps) {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="ค้นหาบทความ (เช่น PDF, Windows 11, NAS)..."
+                placeholder="ค้นหาบทความ (เช่น กองทุนสงเคราะห์, PDF, Windows 11)..."
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/50 text-xs sm:text-sm text-[#1E1B18] dark:text-orange-50 focus:outline-none focus:border-orange-500"
               />
             </div>
@@ -521,7 +744,7 @@ export function BlogPage({ slug }: BlogPageProps) {
           <button
             type="button"
             onClick={() => setSectionFilter('all')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors tabular-nums ${
               sectionFilter === 'all'
                 ? 'bg-orange-500 text-white'
                 : 'bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/40 text-stone-700 dark:text-stone-300 hover:border-orange-400'
@@ -532,24 +755,24 @@ export function BlogPage({ slug }: BlogPageProps) {
           <button
             type="button"
             onClick={() => setSectionFilter('latest')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors tabular-nums ${
               sectionFilter === 'latest'
                 ? 'bg-orange-500 text-white'
                 : 'bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/40 text-stone-700 dark:text-stone-300 hover:border-orange-400'
             }`}
           >
-            บทความล่าสุด (4)
+            บทความล่าสุด ({totalLatestCount})
           </button>
           <button
             type="button"
             onClick={() => setSectionFilter('recommended')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors tabular-nums ${
               sectionFilter === 'recommended'
                 ? 'bg-orange-500 text-white'
                 : 'bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/40 text-stone-700 dark:text-stone-300 hover:border-orange-400'
             }`}
           >
-            บทความแนะนำ (7)
+            บทความแนะนำ ({totalRecommendedCount})
           </button>
         </div>
       </header>
@@ -610,6 +833,14 @@ export function BlogPage({ slug }: BlogPageProps) {
                     <span>อ่าน {leadArticle.readTime}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">{leadArticle.views} อ่าน</span>
+                    {leadArticle.attachments && leadArticle.attachments.length > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          ฟรี {leadArticle.attachments.length} ไฟล์ Excel
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <h3 className="font-display font-bold text-xl sm:text-2xl text-[#1E1B18] dark:text-orange-50 group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug">
@@ -623,7 +854,9 @@ export function BlogPage({ slug }: BlogPageProps) {
 
                 <div className="pt-2 flex items-center justify-between border-t border-orange-100 dark:border-orange-900/30">
                   <span className="text-xs font-semibold text-orange-600 dark:text-orange-400 inline-flex items-center gap-1.5">
-                    อ่านคู่มือฉบับเต็ม
+                    {leadArticle.attachments && leadArticle.attachments.length > 0
+                      ? 'อ่านคำตอบฉบับเต็ม & โหลดไฟล์ Excel'
+                      : 'อ่านคู่มือฉบับเต็ม'}
                     <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                   </span>
                 </div>
