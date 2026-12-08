@@ -100,6 +100,110 @@ export interface TaxFaqItem {
   legalRef: string;
 }
 
+export interface ForeignGrossUpRateRow {
+  id: string;
+  incomeType: string;
+  recipientStatus: string;
+  whtRateLabel: string;
+  grossUpFormula: string;
+  multiplierPercent: string;
+  exampleNet100kTax: string;
+  exampleNet100kGross: string;
+  formToFile: string;
+  legalRef: string;
+}
+
+export interface CurrencyPreset {
+  code: 'THB' | 'USD' | 'EUR' | 'JPY' | 'SGD' | 'GBP';
+  symbol: string;
+  name: string;
+  defaultRate: number;
+}
+
+export const FOREIGN_CURRENCIES: CurrencyPreset[] = [
+  { code: 'THB', symbol: '฿', name: 'บาทไทย (THB)', defaultRate: 1 },
+  { code: 'USD', symbol: '$', name: 'ดอลลาร์สหรัฐ (USD)', defaultRate: 34.5 },
+  { code: 'EUR', symbol: '€', name: 'ยูโร (EUR)', defaultRate: 37.2 },
+  { code: 'JPY', symbol: '¥', name: 'เยนญี่ปุ่น (JPY)', defaultRate: 0.23 },
+  { code: 'SGD', symbol: 'S$', name: 'ดอลลาร์สิงคโปร์ (SGD)', defaultRate: 25.8 },
+  { code: 'GBP', symbol: '£', name: 'ปอนด์อังกฤษ (GBP)', defaultRate: 43.8 },
+];
+
+export const FOREIGN_GROSSUP_RATES: ForeignGrossUpRateRow[] = [
+  {
+    id: 'expat-salary',
+    incomeType: 'เงินเดือน + ค่าเช่าบ้าน + โบนัส (ม.40(1))',
+    recipientStatus: 'พนักงานต่างชาติทำงานในไทย (Work Permit)',
+    whtRateLabel: 'ขั้นบันได 0%–35%',
+    grossUpFormula: 'แก้สมการ Gross − Tax(Gross) = Net (ทุกทอด)',
+    multiplierPercent: 'ตามขั้นบันไดจริง',
+    exampleNet100kTax: '13,597.22 บ./ด.*',
+    exampleNet100kGross: '113,597.22 บ./ด.*',
+    formToFile: 'ภ.ง.ด.1 / 50 ทวิ (ช่อง 4)',
+    legalRef: 'ป.รัษฎากร ม.50(1), ป.96/2543',
+  },
+  {
+    id: 'expat-ltr-17',
+    incomeType: 'เงินเดือนผู้เชี่ยวชาญทักษะสูง (ม.40(1))',
+    recipientStatus: 'ผู้ถือ LTR Visa / พนักงาน IBC / EEC',
+    whtRateLabel: 'คงที่ 17%',
+    grossUpFormula: 'Net × (17 ÷ 83)',
+    multiplierPercent: '20.4819%',
+    exampleNet100kTax: '20,481.93 บ.',
+    exampleNet100kGross: '120,481.93 บ.',
+    formToFile: 'ภ.ง.ด.1 (อัตราพิเศษ 17%)',
+    legalRef: 'พ.ร.ฎ. ฉบับที่ 743 / 674 / 685',
+  },
+  {
+    id: 'foreign-service-15',
+    incomeType: 'ค่าบริการจัดการ, ค่าที่ปรึกษา, ค่าลิขสิทธิ์, ดอกเบี้ย, ค่าเช่า',
+    recipientStatus: 'บุคคล/บริษัทต่างชาติ ไม่ได้ตั้งอยู่ในไทย (Non-Resident)',
+    whtRateLabel: 'คงที่ 15%',
+    grossUpFormula: 'Net × (15 ÷ 85)',
+    multiplierPercent: '17.6471%',
+    exampleNet100kTax: '17,647.06 บ.',
+    exampleNet100kGross: '117,647.06 บ.',
+    formToFile: 'ภ.ง.ด.54 (นิติฯ) / ภ.ง.ด.1,3 (บุคคล)',
+    legalRef: 'ป.รัษฎากร ม.70, ม.50(1)/(2)',
+  },
+  {
+    id: 'foreign-dividend-10',
+    incomeType: 'เงินปันผล / ค่าลิขสิทธิ์ตาม DTA (บางประเทศ)',
+    recipientStatus: 'ผู้ถือหุ้น/บริษัทต่างประเทศ',
+    whtRateLabel: 'คงที่ 10%',
+    grossUpFormula: 'Net × (10 ÷ 90)',
+    multiplierPercent: '11.1111%',
+    exampleNet100kTax: '11,111.11 บ.',
+    exampleNet100kGross: '111,111.11 บ.',
+    formToFile: 'ภ.ง.ด.54 / ภ.ง.ด.2',
+    legalRef: 'ป.รัษฎากร ม.70 / อนุสัญญาภาษีซ้อน (DTA)',
+  },
+  {
+    id: 'foreign-dta-5',
+    incomeType: 'ค่าลิขสิทธิ์วรรณกรรม/ศิลปะ หรือนักแสดงสาธารณะ (ตาม DTA)',
+    recipientStatus: 'ผู้มีถิ่นที่อยู่ในประเทศคู่สัญญา DTA',
+    whtRateLabel: 'คงที่ 5%',
+    grossUpFormula: 'Net × (5 ÷ 95)',
+    multiplierPercent: '5.2632%',
+    exampleNet100kTax: '5,263.16 บ.',
+    exampleNet100kGross: '105,263.16 บ.',
+    formToFile: 'ภ.ง.ด.54 / ภ.ง.ด.3',
+    legalRef: 'ป.รัษฎากร ม.50(2) / DTA',
+  },
+  {
+    id: 'foreign-pe-3',
+    incomeType: 'ค่าจ้างทำของ / บริการทั่วไปในไทย',
+    recipientStatus: 'บริษัทต่างชาติที่มีสาขา/สถานประกอบการถาวร (PE) ในไทย',
+    whtRateLabel: 'คงที่ 3%',
+    grossUpFormula: 'Net × (3 ÷ 97)',
+    multiplierPercent: '3.0928%',
+    exampleNet100kTax: '3,092.78 บ.',
+    exampleNet100kGross: '103,092.78 บ.',
+    formToFile: 'ภ.ง.ด.53 / ภ.ง.ด.3',
+    legalRef: 'คำสั่งกรมสรรพากร ท.ป.4/2528',
+  },
+];
+
 export const TAX_HUB_IMAGES = {
   hero: '/src/assets/images/tax_hub_hero_payroll_1796708916896.jpg',
   laborLaw: '/src/assets/images/tax_hub_labor_law_1796708918756.jpg',
@@ -664,9 +768,63 @@ export const KNOWLEDGE_MODULES: KnowledgeModule[] = [
       },
     ],
   },
+  {
+    id: 'expat-grossup-tax-guide',
+    number: '09',
+    category: 'เคสพิเศษ HR',
+    title: 'ภาษีที่ออกให้ชาวต่างชาติรับเต็มจำนวน (Expat Gross-Up): ภ.ง.ด.1, LTR 17%, ภ.ง.ด.54 & ภ.พ.36',
+    subtitle:
+      'คู่มือคำนวณครบทั้งพนักงานต่างชาติทำงานในไทย (เกณฑ์ 180 วัน) และจ่ายค่าบริการ/ที่ปรึกษาต่างประเทศแบบรับเต็ม 100%',
+    legalRef: 'ป.รัษฎากร ม.41, ม.50(1), ม.70 & ป.96/2543',
+    readTime: '11 นาที',
+    views: 68,
+    keyTakeaways: [
+      'เงินเดือนพนักงานต่างชาติ (Net Salary): ภาษีและ ปกส. ที่บริษัทออกแทนถือเป็นเงินได้ ม.40(1) ต้อง Gross-Up จนกว่า Gross − Tax(Gross) = Net เป๊ะ',
+      'เกณฑ์ 180 วัน/ปี (ม.41): หากอยู่ไทย < 180 วัน (Non-Resident) ลดหย่อนคู่สมรส/บุตรได้เฉพาะกรณีที่คู่สมรส/บุตรอยู่ในไทยเท่านั้น',
+      'จ่ายค่าบริการ/ที่ปรึกษา/ลิขสิทธิ์ให้ต่างชาติรับเต็ม (หัก 15%): ใช้สูตร Tax = Net × (15 ÷ 85) = Net × 17.6471% และอย่าลืมยื่น VAT ภ.พ.36 (7%)',
+    ],
+    recommendedTemplateSlug: 'expat-foreign-tax-grossup',
+    sections: [
+      {
+        heading: '1. กรณีพนักงานต่างชาติทำงานในไทย (Expat · ภ.ง.ด.1)',
+        paragraphs: [
+          'เมื่อบริษัทตกลงจ่ายเงินเดือนให้ชาวต่างชาติแบบ "รับเต็มจำนวน (Tax-Free Net Pay)" ภาษีที่นายจ้างออกให้ถือเป็นประโยชน์เพิ่มตามมาตรา 39 และเป็นเงินได้ ม.40(1) ต้องนำมารวมเป็นฐานภาษีด้วย หากบวกภาษีแล้วทำให้เงินได้สุทธิข้ามขั้นบันได สูตรอย่างง่าย T ÷ (1 − r) จะคำนวณขาด ต้องใช้วิธีวนซ้ำ (Fixed-Point Iteration) จนได้ยอด Gross ที่หักภาษีแล้วเหลือ Net ตรงตามสัญญา 0.00 ผลต่าง',
+        ],
+        bullets: [
+          'สวัสดิการที่ต้องนำมารวมฐานภาษี: ค่าเช่าบ้านที่บริษัทจ่ายให้, ค่าเล่าเรียนบุตร, ค่าเดินทาง/เบี้ยเลี้ยงเหมาจ่าย, โบนัส และประกันสังคมส่วนของลูกจ้างที่บริษัทออกแทน',
+          'สิทธิลดอัตราภาษีคงที่ 17%: สำหรับผู้ถือ LTR Visa (กลุ่มผู้เชี่ยวชาญทักษะสูง), พนักงานบริษัท IBC หรือเขต EEC สามารถคำนวณ Gross-Up คงที่ด้วย Net ÷ 0.83 ได้ทันที',
+          'การติ๊กหนังสือรับรอง 50 ทวิ: ระบุช่อง "ออกภาษีให้ตลอดไป" (กรณีรับเต็มทุกทอด) หรือ "ออกภาษีให้ครั้งเดียว" (กรณีออกให้ 1 ทอด)',
+        ],
+      },
+      {
+        heading: '2. กรณีจ่ายค่าบริการ / ฟรีแลนซ์ / บริษัทต่างชาติรับเต็ม (ภ.ง.ด.54 / ภ.ง.ด.3)',
+        formula: {
+          label: 'สูตร Gross-Up อัตราคงที่ (รับเต็มทุกทอด)',
+          expression: 'ภาษีที่ออกให้ = Net × [ r ÷ (100 − r) ]   |   Gross ยื่นแบบ = Net ÷ (1 − r/100)',
+          note: 'ตัวอย่าง: จ่ายค่าที่ปรึกษาต่างประเทศรับเต็ม 100,000 บาท (อัตรา 15%) → ภาษี = 100,000 × 15 ÷ 85 = 17,647.06 บาท → Gross ยื่น ภ.ง.ด.54 = 117,647.06 บาท (ตรวจ: 117,647.06 × 15% = 17,647.06, คงเหลือรับจริง 100,000.00 เป๊ะ)',
+        },
+        table: {
+          headers: ['อัตราหัก (r)', 'ตัวคูณออกให้ตลอดไป', 'จ่าย Net 100,000 บ. → ภาษี', 'Gross ยื่นแบบ'],
+          rows: [
+            ['15% (บริการ/ลิขสิทธิ์/ดอกเบี้ย)', '15 ÷ 85 (17.6471%)', '17,647.06 บ.', '117,647.06 บ.'],
+            ['17% (LTR Visa / IBC / EEC)', '17 ÷ 83 (20.4819%)', '20,481.93 บ.', '120,481.93 บ.'],
+            ['10% (เงินปันผล / DTA)', '10 ÷ 90 (11.1111%)', '11,111.11 บ.', '111,111.11 บ.'],
+            ['5% (DTA / นักแสดง)', '5 ÷ 95 (5.2632%)', '5,263.16 บ.', '105,263.16 บ.'],
+            ['3% (มีสาขา PE ในไทย)', '3 ÷ 97 (3.0928%)', '3,092.78 บ.', '103,092.78 บ.'],
+          ],
+        },
+      },
+      {
+        heading: '3. อย่าลืมตรวจสอบ อนุสัญญาภาษีซ้อน (DTA) และ ภ.พ.36 (VAT 7%)',
+        paragraphs: [
+          'ก่อนหักภาษี 15% ให้ตรวจสอบว่าผู้รับเงินมีถิ่นที่อยู่ในประเทศที่มีอนุสัญญาภาษีซ้อน (DTA) กับไทยหรือไม่ (ไทยมี DTA กับ 61 ประเทศ) พร้อมขอหนังสือรับรองถิ่นที่อยู่ (Certificate of Residence) เพื่อใช้สิทธิลดหรือยกเว้นภาษี และหากเป็นการจ่ายค่าบริการจากต่างประเทศที่นำมาใช้ในไทย ต้องนำส่ง VAT 7% ด้วยแบบ ภ.พ.36 ภายในวันที่ 7 (กระดาษ) หรือวันที่ 15 (ออนไลน์) ของเดือนถัดไป โดยภาษีซื้อจาก ภ.พ.36 สามารถนำไปเครดิตใน ภ.พ.30 ได้ตามเงื่อนไข',
+        ],
+      },
+    ],
+  },
 ];
 
-// 8 ไฟล์ Excel ตัวอย่างฟรี (สร้างด้วย ExcelJS จริง! ยอดดาวน์โหลดหลักสิบ-ร้อยต้นๆ)
+// 9 ไฟล์ Excel ตัวอย่างฟรี (สร้างด้วย ExcelJS จริง! ยอดดาวน์โหลดหลักสิบ-ร้อยต้นๆ)
 export const FREE_PAYROLL_EXCEL_TEMPLATES: FreePayrollExcelTemplate[] = [
   {
     slug: 'payroll-wht-monthly-2026',
@@ -831,6 +989,25 @@ export const FREE_PAYROLL_EXCEL_TEMPLATES: FreePayrollExcelTemplate[] = [
     filename: 'Employer_Paid_Tax_GrossUp_Free.xlsx',
     legalTags: 'คำสั่ง ป.96/2543 (Gross-Up)',
   },
+  {
+    slug: 'expat-foreign-tax-grossup',
+    code: 'EX-TAX-09',
+    category: 'โบนัส & พิเศษ',
+    title: 'ไฟล์คำนวณภาษีที่ออกให้ชาวต่างชาติรับเต็มจำนวน (Expat & ภ.ง.ด.54)',
+    shortDesc:
+      'ครบทั้งเงินเดือนพนักงานต่างชาติ (ขั้นบันได 10 ทอด + LTR 17% + ออก ปกส. ให้) และจ่ายค่าบริการต่างประเทศ ภ.ง.ด.54 (15/85) พร้อมคำนวณ VAT ภ.พ.36 และแปลงสกุลเงิน USD/EUR/JPY',
+    sheets: ['เงินเดือน Expat (Gross-Up)', 'จ่ายต่างประเทศ ภ.ง.ด.54 & ภ.พ.36', 'พิสูจน์ภาษีซ้อน 10 ทอด'],
+    keyFormulas: ['=ROUND(Net*Rate/(1-Rate),2)', '=ROUND(Net/(1-Rate),2)', '=Gross-TaxProof'],
+    columnsPreview: ['รายการ/ผู้รับ', 'สกุลเงิน', 'ยอดรับเต็ม (Net)', 'อัตราภาษี', 'ภาษีออกให้', 'Gross ยื่นแบบ', 'ภ.พ.36 (7%)'],
+    sampleRows: [
+      ['Mr. Tanaka (Expat)', 'THB', '100,000', 'ขั้นบันได', '13,597.22', '113,597.22', '-'],
+      ['ABC Tech SG (บริการ)', 'USD', '3,000 ($)', '15% (15/85)', '18,264.71', '121,764.71', '8,523.53'],
+    ],
+    fileSize: '38 KB',
+    downloads: 34,
+    filename: 'Expat_Foreign_Tax_GrossUp_PND1_PND54.xlsx',
+    legalTags: 'ม.50(1) · ม.70 · ป.96/2543 · ภ.พ.36',
+  },
 ];
 
 export const TAX_FAQ_ITEMS: TaxFaqItem[] = [
@@ -869,6 +1046,18 @@ export const TAX_FAQ_ITEMS: TaxFaqItem[] = [
     answer:
       'หากจ่ายเป็น "เงินเหมาจ่ายประจำทุกเดือน" โดยไม่ต้องมีใบเสร็จ ถือเป็นเงินได้พึงประเมิน 40(1) ต้องนำไปรวมคำนวณภาษีหัก ณ ที่จ่ายด้วย แต่หากเป็น "ค่าเบี้ยเลี้ยงเดินทางปฏิบัติงานนอกสถานที่ตามจริง" หรือ "เบิกตามใบเสร็จ" ที่ไม่เกินอัตราที่ทางราชการกำหนด จะได้รับยกเว้นภาษีตาม ม.42(1)',
     legalRef: 'ป.รัษฎากร ม.40(1) และ ม.42(1)',
+  },
+  {
+    question: 'จ้างพนักงานชาวต่างชาติแบบรับเงินเดือนเต็มจำนวน (Net Salary) บริษัทต้องคำนวณภาษียังไง?',
+    answer:
+      'ภาษี (และประกันสังคมหากบริษัทออกแทน) ที่นายจ้างจ่ายให้ถือเป็นเงินได้พึงประเมิน ม.40(1) ของชาวต่างชาติด้วย จึงต้องคำนวณแบบ Gross-Up ทุกทอดจนได้ยอด Gross ที่เมื่อหักภาษีขั้นบันไดแล้วเหลือเท่ากับเงินเดือน Net ที่ตกลงกันเป๊ะ (ห้ามใช้แค่สูตร T÷(1−r) อย่างเดียวหากมีการข้ามขั้นบันได) และหากอยู่ไทยไม่ถึง 180 วัน/ปี จะหักลดหย่อนคู่สมรส/บุตรได้เฉพาะกรณีที่อยู่ในไทยเท่านั้น ส่วนภาษีที่บริษัทออกให้ตามสัญญาจ้างสามารถลงเป็นรายจ่ายบริษัทได้',
+    legalRef: 'ป.รัษฎากร ม.39, ม.41, ม.50(1) และ ป.96/2543',
+  },
+  {
+    question: 'จ่ายค่าบริการให้ฟรีแลนซ์หรือบริษัทต่างประเทศแบบรับเต็ม 100,000 บาท (หัก 15%) ต้องจ่ายภาษีกี่บาท?',
+    answer:
+      'ต้องใช้สูตรออกภาษีให้ตลอดไป: ภาษี = 100,000 × (15 ÷ 85) = 17,647.06 บาท และยื่นยอดเงินได้ (Gross) ในแบบ ภ.ง.ด.54 (กรณีนิติบุคคล) หรือ ภ.ง.ด.1/ภ.ง.ด.3 (กรณีบุคคลธรรมดา) เท่ากับ 117,647.06 บาท (ไม่ใช่เอา 100,000 × 15% = 15,000 บาท!) นอกจากนี้หากเป็นค่าบริการที่นำเข้ามาใช้ในไทย อย่าลืมยื่น VAT 7% ด้วยแบบ ภ.พ.36 ภายในวันที่ 7 (กระดาษ) หรือ 15 (ออนไลน์) ของเดือนถัดไป',
+    legalRef: 'ป.รัษฎากร ม.70, ม.83/6 และ ป.96/2543',
   },
 ];
 
@@ -915,3 +1104,313 @@ export function calculateProgressiveTax(netAnnualIncome: number): {
     breakdown,
   };
 }
+
+// ===== Helper คำนวณภาษีที่ออกให้ชาวต่างชาติรับเต็มจำนวน (Expat Progressive Gross-Up แบบแม่นยำข้ามขั้นบันได) =====
+export type ExpatTaxMethod = 'forever' | 'once' | 'flat17';
+
+export interface GrossUpIterationStep {
+  round: number;
+  label: string;
+  addedTaxAnnual: number;
+  cumulativeTaxAnnual: number;
+  grossAnnual: number;
+  taxOnGrossAnnual: number;
+  marginalRatePercent: number;
+}
+
+export interface ExpatProgressiveGrossUpParams {
+  netMonthlySalaryThb: number;
+  netMonthlyBenefitThb: number; // ค่าเช่าบ้าน, ค่าเล่าเรียน, ค่าครองชีพที่ต้องเสียภาษี
+  netAnnualBonusThb: number;
+  annualAllowancesWithoutSsoThb: number; // ส่วนตัว 60,000 + คู่สมรส/บุตร (ตามสิทธิ 180 วัน) + PVD + อื่นๆ
+  companyPaysSso: boolean;
+  monthlySsoThb: number;
+  method: ExpatTaxMethod;
+}
+
+export interface ExpatProgressiveGrossUpResult {
+  method: ExpatTaxMethod;
+  netCashAnnualThb: number;
+  netCashMonthlyAvgThb: number;
+  ssoAnnualThb: number;
+  ssoEmployerPaidAnnualThb: number;
+  totalAnnualAllowancesThb: number;
+  expenseDeductionThb: number;
+  grossAnnualThb: number;
+  grossMonthlyRegularThb: number;
+  grossMonthlyAvgThb: number;
+  netTaxableAnnualThb: number;
+  employerPaidTaxAnnualThb: number;
+  employerPaidTaxMonthlyAvgThb: number;
+  totalTaxOnGrossAnnualThb: number;
+  employeeTaxShortfallAnnualThb: number; // กรณีออกให้ครั้งเดียว (1 ทอด)
+  proofNetAfterTaxAnnualThb: number;
+  proofNetAfterTaxMonthlyAvgThb: number;
+  proofDiffThb: number;
+  baseTaxTier1AnnualThb: number;
+  baseMarginalRatePercent: number;
+  finalMarginalRatePercent: number;
+  crossedBracket: boolean;
+  naiveFormulaTaxAnnualThb: number; // เปรียบเทียบกับสูตรประมาณ T/(1-r)
+  effectiveTaxOnNetPercent: number;
+  effectiveTaxOnGrossPercent: number;
+  totalCompanyAnnualCostThb: number; // เงินสดที่จ่ายต่างชาติ + ภาษีออกให้ + ปกส.ที่บริษัทออกแทน + ปกส.สมทบนายจ้าง
+  totalCompanyMonthlyAvgCostThb: number;
+  employerSsoMatchAnnualThb: number;
+  breakdown: BracketBreakdownRow[];
+  iterations: GrossUpIterationStep[];
+}
+
+function taxForAnnualGross(grossAnnual: number, totalAnnualAllowances: number): {
+  expense: number;
+  netTaxable: number;
+  tax: number;
+  marginalRate: number;
+  breakdown: BracketBreakdownRow[];
+} {
+  const safeGross = Math.max(0, grossAnnual);
+  const expense = Math.min(safeGross * 0.5, 100000);
+  const netTaxable = Math.max(0, safeGross - expense - Math.max(0, totalAnnualAllowances));
+  const res = calculateProgressiveTax(netTaxable);
+  return {
+    expense,
+    netTaxable,
+    tax: res.totalTax,
+    marginalRate: res.marginalRate,
+    breakdown: res.breakdown,
+  };
+}
+
+export function calculateExpatProgressiveGrossUp(
+  params: ExpatProgressiveGrossUpParams
+): ExpatProgressiveGrossUpResult {
+  const safeNetSalary = Math.max(0, params.netMonthlySalaryThb);
+  const safeNetBenefit = Math.max(0, params.netMonthlyBenefitThb);
+  const safeNetBonus = Math.max(0, params.netAnnualBonusThb);
+  const netCashAnnualThb = (safeNetSalary + safeNetBenefit) * 12 + safeNetBonus;
+  const ssoAnnualThb = Math.max(0, params.monthlySsoThb) * 12;
+  const ssoEmployerPaidAnnualThb = params.companyPaysSso ? ssoAnnualThb : 0;
+  // ปกส. ส่วนสมทบนายจ้างตามกฎหมาย (5% เท่าลูกจ้าง)
+  const employerSsoMatchAnnualThb = ssoAnnualThb;
+
+  // เงินได้ฐานก่อนบวกภาษีออกให้: ถ้านายจ้างออก ปกส. แทนลูกจ้าง ถือเป็นเงินได้ ม.40(1) ด้วย
+  const preTaxTargetAnnual = netCashAnnualThb + ssoEmployerPaidAnnualThb;
+  const totalAnnualAllowancesThb = Math.max(0, params.annualAllowancesWithoutSsoThb) + ssoAnnualThb;
+
+  const baseEval = taxForAnnualGross(preTaxTargetAnnual, totalAnnualAllowancesThb);
+  const baseTaxTier1AnnualThb = baseEval.tax;
+  const baseMarginalRatePercent = baseEval.marginalRate * 100;
+  const naiveFormulaTaxAnnualThb =
+    baseEval.marginalRate < 1 ? baseTaxTier1AnnualThb / (1 - baseEval.marginalRate) : baseTaxTier1AnnualThb;
+
+  // Build iterative cascade (ทอดที่ 1..8) for educational transparency
+  const iterations: GrossUpIterationStep[] = [];
+  let runningTax = 0;
+  for (let round = 1; round <= 8; round++) {
+    const candidateGross = preTaxTargetAnnual + runningTax;
+    const ev = taxForAnnualGross(candidateGross, totalAnnualAllowancesThb);
+    const added = Math.max(0, ev.tax - runningTax);
+    runningTax = ev.tax;
+    iterations.push({
+      round,
+      label: round === 1 ? 'ทอดที่ 1 (ฐานเงินเดือนสุทธิ)' : `ทอดที่ ${round} (ภาษีซ้อนภาษี)`,
+      addedTaxAnnual: Math.round(added * 100) / 100,
+      cumulativeTaxAnnual: Math.round(runningTax * 100) / 100,
+      grossAnnual: Math.round((preTaxTargetAnnual + runningTax) * 100) / 100,
+      taxOnGrossAnnual: Math.round(ev.tax * 100) / 100,
+      marginalRatePercent: ev.marginalRate * 100,
+    });
+    if (added < 0.01 && round >= 2) break;
+  }
+
+  let grossAnnualThb = preTaxTargetAnnual;
+  let employerPaidTaxAnnualThb = 0;
+  let totalTaxOnGrossAnnualThb = 0;
+  let employeeTaxShortfallAnnualThb = 0;
+  let finalExpense = baseEval.expense;
+  let finalNetTaxable = baseEval.netTaxable;
+  let finalMarginalRatePercent = baseMarginalRatePercent;
+  let finalBreakdown = baseEval.breakdown;
+
+  if (params.method === 'flat17') {
+    // LTR Visa / IBC / EEC — อัตราคงที่ 17% ของ Gross (ไม่หักค่าใช้จ่าย/ลดหย่อน)
+    grossAnnualThb = preTaxTargetAnnual > 0 ? preTaxTargetAnnual / 0.83 : 0;
+    employerPaidTaxAnnualThb = grossAnnualThb - preTaxTargetAnnual;
+    totalTaxOnGrossAnnualThb = grossAnnualThb * 0.17;
+    employeeTaxShortfallAnnualThb = 0;
+    finalExpense = 0;
+    finalNetTaxable = grossAnnualThb;
+    finalMarginalRatePercent = 17;
+    finalBreakdown = [
+      {
+        step: 1,
+        label: 'อัตราพิเศษคงที่ (LTR / IBC / EEC)',
+        rate: 0.17,
+        rateLabel: '17%',
+        taxableInBracket: grossAnnualThb,
+        taxInBracket: totalTaxOnGrossAnnualThb,
+      },
+    ];
+  } else if (params.method === 'once') {
+    // ออกภาษีให้ครั้งเดียว (1 ทอด): นายจ้างออก T1, รวมเป็น Gross = Base + T1, ส่วนต่างพนักงานรับผิดชอบเอง
+    employerPaidTaxAnnualThb = baseTaxTier1AnnualThb;
+    grossAnnualThb = preTaxTargetAnnual + employerPaidTaxAnnualThb;
+    const ev = taxForAnnualGross(grossAnnualThb, totalAnnualAllowancesThb);
+    totalTaxOnGrossAnnualThb = ev.tax;
+    employeeTaxShortfallAnnualThb = Math.max(0, totalTaxOnGrossAnnualThb - employerPaidTaxAnnualThb);
+    finalExpense = ev.expense;
+    finalNetTaxable = ev.netTaxable;
+    finalMarginalRatePercent = ev.marginalRate * 100;
+    finalBreakdown = ev.breakdown;
+  } else {
+    // ออกภาษีให้ตลอดไป (ทุกทอด): Exact Bisection solving G - Tax(G) = preTaxTargetAnnual
+    if (preTaxTargetAnnual <= 0 || baseTaxTier1AnnualThb <= 0) {
+      grossAnnualThb = preTaxTargetAnnual;
+    } else {
+      let lo = preTaxTargetAnnual;
+      let hi = preTaxTargetAnnual / 0.6; // Max Thai marginal rate is 35%, so G <= Net / 0.65 strictly
+      for (let i = 0; i < 64; i++) {
+        const mid = (lo + hi) / 2;
+        const ev = taxForAnnualGross(mid, totalAnnualAllowancesThb);
+        if (mid - ev.tax < preTaxTargetAnnual) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      grossAnnualThb = (lo + hi) / 2;
+    }
+    const ev = taxForAnnualGross(grossAnnualThb, totalAnnualAllowancesThb);
+    totalTaxOnGrossAnnualThb = ev.tax;
+    employerPaidTaxAnnualThb = Math.max(0, grossAnnualThb - preTaxTargetAnnual);
+    employeeTaxShortfallAnnualThb = 0;
+    finalExpense = ev.expense;
+    finalNetTaxable = ev.netTaxable;
+    finalMarginalRatePercent = ev.marginalRate * 100;
+    finalBreakdown = ev.breakdown;
+  }
+
+  const proofNetAfterTaxAnnualThb =
+    grossAnnualThb - totalTaxOnGrossAnnualThb - ssoEmployerPaidAnnualThb;
+  const proofDiffThb = Math.round((proofNetAfterTaxAnnualThb - netCashAnnualThb) * 100) / 100;
+
+  const crossedBracket =
+    params.method === 'forever' && finalMarginalRatePercent > baseMarginalRatePercent;
+
+  // ถ้าบริษัทออกภาษีให้แบบรับเต็ม พนักงานที่ไม่ถูกหัก ปกส. จะได้ netCashAnnualThb เต็มๆ
+  // ถ้าบริษัทไม่ได้ออก ปกส. ให้ พนักงานรับ netCash - sso (แจ้งให้ชัดใน UI)
+  const totalCompanyAnnualCostThb =
+    netCashAnnualThb + employerPaidTaxAnnualThb + ssoEmployerPaidAnnualThb + employerSsoMatchAnnualThb;
+
+  const effectiveTaxOnNetPercent =
+    netCashAnnualThb > 0 ? (employerPaidTaxAnnualThb / netCashAnnualThb) * 100 : 0;
+  const effectiveTaxOnGrossPercent =
+    grossAnnualThb > 0 ? (totalTaxOnGrossAnnualThb / grossAnnualThb) * 100 : 0;
+
+  return {
+    method: params.method,
+    netCashAnnualThb,
+    netCashMonthlyAvgThb: netCashAnnualThb / 12,
+    ssoAnnualThb,
+    ssoEmployerPaidAnnualThb,
+    totalAnnualAllowancesThb,
+    expenseDeductionThb: finalExpense,
+    grossAnnualThb,
+    grossMonthlyRegularThb:
+      netCashAnnualThb > 0
+        ? (grossAnnualThb * ((safeNetSalary + safeNetBenefit) * 12)) / netCashAnnualThb / 12
+        : 0,
+    grossMonthlyAvgThb: grossAnnualThb / 12,
+    netTaxableAnnualThb: finalNetTaxable,
+    employerPaidTaxAnnualThb,
+    employerPaidTaxMonthlyAvgThb: employerPaidTaxAnnualThb / 12,
+    totalTaxOnGrossAnnualThb,
+    employeeTaxShortfallAnnualThb,
+    proofNetAfterTaxAnnualThb,
+    proofNetAfterTaxMonthlyAvgThb: proofNetAfterTaxAnnualThb / 12,
+    proofDiffThb,
+    baseTaxTier1AnnualThb,
+    baseMarginalRatePercent,
+    finalMarginalRatePercent,
+    crossedBracket,
+    naiveFormulaTaxAnnualThb,
+    effectiveTaxOnNetPercent,
+    effectiveTaxOnGrossPercent,
+    totalCompanyAnnualCostThb,
+    totalCompanyMonthlyAvgCostThb: totalCompanyAnnualCostThb / 12,
+    employerSsoMatchAnnualThb,
+    breakdown: finalBreakdown,
+    iterations,
+  };
+}
+
+// ===== Helper คำนวณภาษีอัตราคงที่ออกให้ชาวต่างชาติ / บริษัทต่างประเทศ (ภ.ง.ด.54 / ภ.ง.ด.3 / ภ.พ.36) =====
+export interface FlatForeignGrossUpResult {
+  netThb: number;
+  ratePercent: number;
+  mode: 'forever' | 'once';
+  grossThb: number;
+  employerPaidWhtThb: number;
+  totalWhtOnGrossThb: number;
+  recipientShortfallThb: number;
+  multiplierPercent: number;
+  proofNetThb: number;
+  proofDiffThb: number;
+  pp36VatOnGrossThb: number;
+  pp36VatOnNetThb: number;
+  totalCompanyCashOutThb: number;
+}
+
+export function calculateFlatForeignGrossUp(params: {
+  netThb: number;
+  ratePercent: number;
+  mode: 'forever' | 'once';
+  includePp36Vat: boolean;
+}): FlatForeignGrossUpResult {
+  const net = Math.max(0, params.netThb);
+  const ratePct = Math.min(35, Math.max(0, params.ratePercent));
+  const r = ratePct / 100;
+
+  let gross = net;
+  let employerPaidWht = 0;
+  let totalWhtOnGross = 0;
+  let shortfall = 0;
+
+  if (r > 0 && r < 1) {
+    if (params.mode === 'forever') {
+      gross = net / (1 - r);
+      employerPaidWht = gross - net;
+      totalWhtOnGross = gross * r;
+      shortfall = 0;
+    } else {
+      employerPaidWht = net * r;
+      gross = net + employerPaidWht;
+      totalWhtOnGross = gross * r;
+      shortfall = Math.max(0, totalWhtOnGross - employerPaidWht);
+    }
+  }
+
+  const multiplierPercent = r < 1 ? (r / (1 - r)) * 100 : 0;
+  const proofNet = gross - totalWhtOnGross;
+  const proofDiff = Math.round((proofNet - net) * 100) / 100;
+  const pp36VatOnGrossThb = params.includePp36Vat ? gross * 0.07 : 0;
+  const pp36VatOnNetThb = params.includePp36Vat ? net * 0.07 : 0;
+  const totalCompanyCashOutThb = net + employerPaidWht + pp36VatOnGrossThb;
+
+  return {
+    netThb: net,
+    ratePercent: ratePct,
+    mode: params.mode,
+    grossThb: gross,
+    employerPaidWhtThb: employerPaidWht,
+    totalWhtOnGrossThb: totalWhtOnGross,
+    recipientShortfallThb: shortfall,
+    multiplierPercent,
+    proofNetThb: proofNet,
+    proofDiffThb: proofDiff,
+    pp36VatOnGrossThb,
+    pp36VatOnNetThb,
+    totalCompanyCashOutThb,
+  };
+}
+

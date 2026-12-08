@@ -13,6 +13,7 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  Globe2,
   Info,
   RotateCcw,
   Scale,
@@ -24,10 +25,12 @@ import {
 import { useApp } from '../context/AppContext';
 import { resolveApiUrl } from '../lib/catalogClient';
 import { CompactLikeButton, SocialShareLikeBar } from '../components/SocialShareLikeBar';
+import { ExpatGrossUpCalculator } from '../components/ExpatGrossUpCalculator';
 import {
   ALLOWANCE_TABLE,
   calculateProgressiveTax,
   COMPLIANCE_DEADLINES,
+  FOREIGN_GROSSUP_RATES,
   FREE_PAYROLL_EXCEL_TEMPLATES,
   FreePayrollExcelTemplate,
   KNOWLEDGE_MODULES,
@@ -40,7 +43,7 @@ import {
   THAI_TAX_BRACKETS,
 } from '../data/payrollTaxKnowledgeData';
 
-type LegalRefTab = 'sec76' | 'brackets' | 'allowances' | 'severance' | 'calendar';
+type LegalRefTab = 'sec76' | 'brackets' | 'allowances' | 'severance' | 'calendar' | 'expat';
 
 function formatBaht(val: number, decimals = 2): string {
   return val.toLocaleString('th-TH', {
@@ -138,7 +141,13 @@ function ResilientPhoto({
 export function PayrollTaxKnowledgePage() {
   const { navigate, showToast, trackLinkClick } = useApp();
 
-  // ===== Simulator State =====
+  // ===== Simulator Mode & State =====
+  const [simulatorMode, setSimulatorMode] = useState<'thai-payroll' | 'expat-grossup'>(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('mode=expat')) {
+      return 'expat-grossup';
+    }
+    return 'thai-payroll';
+  });
   const [salary, setSalary] = useState<number>(35000);
   const [otAmount, setOtAmount] = useState<number>(0);
   const [bonusAmount, setBonusAmount] = useState<number>(0);
@@ -470,7 +479,7 @@ export function PayrollTaxKnowledgePage() {
               </h1>
 
               <p className="text-sm sm:text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-2xl">
-                รวมเกณฑ์การหักค่าจ้างที่ถูกต้องตาม พ.ร.บ. คุ้มครองแรงงาน มาตรา 76 และสูตรคำนวณภาษีหัก ณ ที่จ่าย ภ.ง.ด.1 ตามประมวลรัษฎากร มาตรา 50(1) พร้อมเครื่องคำนวณเงินเดือน-โบนัสแบบเรียลไทม์ และดาวน์โหลดไฟล์ Excel (.xlsx) สูตรจริงฟรี 8 รูปแบบ
+                รวมเกณฑ์การหักค่าจ้างที่ถูกต้องตาม พ.ร.บ. คุ้มครองแรงงาน มาตรา 76 และสูตรคำนวณภาษีหัก ณ ที่จ่าย ภ.ง.ด.1 ตามประมวลรัษฎากร มาตรา 50(1) พร้อมเครื่องคำนวณเงินเดือน-โบนัส และ<strong>ภาษีที่ออกให้ชาวต่างชาติรับเต็มจำนวน (Gross-Up)</strong> ดาวน์โหลดไฟล์ Excel (.xlsx) สูตรจริงฟรี 9 รูปแบบ
               </p>
             </div>
 
@@ -481,20 +490,34 @@ export function PayrollTaxKnowledgePage() {
                 className="px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-4 h-4" />
-                ดาวน์โหลด 8 ไฟล์ Excel ฟรี
+                ดาวน์โหลด 9 ไฟล์ Excel ฟรี
               </button>
               <button
                 type="button"
-                onClick={() => scrollToSection('tax-simulator')}
+                onClick={() => {
+                  setSimulatorMode('expat-grossup');
+                  scrollToSection('tax-simulator');
+                }}
+                className="px-5 py-3 rounded-xl bg-[#1E1B18] dark:bg-emerald-600 hover:bg-orange-600 dark:hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Globe2 className="w-4 h-4 text-amber-300 dark:text-white" />
+                คำนวณภาษีต่างชาติ (รับเต็ม)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimulatorMode('thai-payroll');
+                  scrollToSection('tax-simulator');
+                }}
                 className="px-5 py-3 rounded-xl bg-stone-100 dark:bg-[#2A201B] hover:bg-orange-100 dark:hover:bg-orange-950/60 text-[#1E1B18] dark:text-orange-100 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
                 <Calculator className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                ทดลองคำนวณภาษีสด
+                คำนวณเงินเดือนทั่วไป
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('labor-law-reference')}
-                className="px-4 py-3 text-sm font-semibold text-stone-700 dark:text-stone-300 hover:text-orange-600 dark:hover:text-orange-400 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="px-3 py-3 text-sm font-semibold text-stone-700 dark:text-stone-300 hover:text-orange-600 dark:hover:text-orange-400 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
                 อ่านเกณฑ์ ม.76
                 <ArrowRight className="w-4 h-4" />
@@ -582,34 +605,71 @@ export function PayrollTaxKnowledgePage() {
               01. เครื่องมือจำลองการคำนวณแบบเรียลไทม์
             </p>
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#1E1B18] dark:text-orange-50 [text-wrap:balance]">
-              คำนวณภาษีหัก ณ ที่จ่ายเงินเดือน, โบนัส &amp; ตรวจเพดาน ม.76
+              {simulatorMode === 'expat-grossup'
+                ? 'คำนวณภาษีที่ออกให้ชาวต่างชาติ (รับเต็มจำนวน / Gross-Up)'
+                : 'คำนวณภาษีหัก ณ ที่จ่ายเงินเดือน, โบนัส & ตรวจเพดาน ม.76'}
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-300">
-              เลื่อนแถบหรือพิมพ์ตัวเลขเพื่อดูผลลัพธ์ภาษีทั้งปี ขั้นบันไดภาษีแต่ละช่วง และตรวจความถูกต้องตามกฎหมายแรงงานทันที
+              {simulatorMode === 'expat-grossup'
+                ? 'รองรับทั้งพนักงานต่างชาติทำงานในไทย (ภ.ง.ด.1 ขั้นบันได 0–35% & LTR 17%) และจ่ายค่าบริการ/ที่ปรึกษาต่างประเทศ (ภ.ง.ด.54 & ภ.พ.36) แปลงสกุลเงินได้ทันที'
+                : 'เลื่อนแถบหรือพิมพ์ตัวเลขเพื่อดูผลลัพธ์ภาษีทั้งปี ขั้นบันไดภาษีแต่ละช่วง และตรวจความถูกต้องตามกฎหมายแรงงานทันที'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={resetCalculator}
-              className="px-4 py-2 rounded-xl border border-orange-200 dark:border-orange-900/50 bg-white dark:bg-[#1F1815] text-xs font-semibold text-stone-700 dark:text-stone-300 hover:border-orange-400 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              รีเซ็ตค่าเริ่มต้น
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCustomCalc}
-              disabled={exportingCustom}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              {exportingCustom ? 'กำลังสร้างไฟล์...' : 'ส่งออกผลนี้เป็น Excel (.xlsx)'}
-            </button>
-          </div>
+          {simulatorMode === 'thai-payroll' && (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={resetCalculator}
+                className="px-4 py-2 rounded-xl border border-orange-200 dark:border-orange-900/50 bg-white dark:bg-[#1F1815] text-xs font-semibold text-stone-700 dark:text-stone-300 hover:border-orange-400 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                รีเซ็ตค่าเริ่มต้น
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCustomCalc}
+                disabled={exportingCustom}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                {exportingCustom ? 'กำลังสร้างไฟล์...' : 'ส่งออกผลนี้เป็น Excel (.xlsx)'}
+              </button>
+            </div>
+          )}
         </div>
 
+        {/* Mode Switcher Tabs: Standard Payroll vs Expat Full-Net Gross-Up */}
+        <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 soft-card">
+          <button
+            type="button"
+            onClick={() => setSimulatorMode('thai-payroll')}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+              simulatorMode === 'thai-payroll'
+                ? 'bg-orange-500 text-white shadow-sm'
+                : 'text-stone-700 dark:text-stone-300 hover:bg-orange-50 dark:hover:bg-[#2A201B]'
+            }`}
+          >
+            <Calculator className="w-4 h-4" />
+            พนักงานทั่วไป (หักภาษีจากเงินเดือน)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSimulatorMode('expat-grossup')}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+              simulatorMode === 'expat-grossup'
+                ? 'bg-orange-500 text-white shadow-sm'
+                : 'text-stone-700 dark:text-stone-300 hover:bg-orange-50 dark:hover:bg-[#2A201B]'
+            }`}
+          >
+            <Globe2 className="w-4 h-4" />
+            ชาวต่างชาติรับเต็มจำนวน (บริษัทออกภาษีให้ · Gross-Up)
+          </button>
+        </div>
+
+        {simulatorMode === 'expat-grossup' ? (
+          <ExpatGrossUpCalculator />
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Control Deck (Left 5 cols) */}
           <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 p-6 space-y-5 soft-card">
@@ -1067,6 +1127,7 @@ export function PayrollTaxKnowledgePage() {
             </div>
           </div>
         </div>
+        )}
       </section>
 
       {/* 3. FREE EXCEL TEMPLATES MARKET (4-COLUMN FULL-SCREEN GRID) */}
@@ -1077,7 +1138,7 @@ export function PayrollTaxKnowledgePage() {
               02. คลังไฟล์ Excel ตัวอย่างฟรี (.xlsx พร้อมสูตรคำนวณจริง)
             </p>
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#1E1B18] dark:text-orange-50 [text-wrap:balance]">
-              ดาวน์โหลด 8 ไฟล์ Excel ภาษีเงินเดือน &amp; กฎหมายแรงงาน ฟรีทันที
+              ดาวน์โหลด 9 ไฟล์ Excel ภาษีเงินเดือน, ต่างชาติ &amp; กฎหมายแรงงาน ฟรีทันที
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-300">
               สร้างด้วยสูตรมาตรฐาน Excel รองรับทั้ง Microsoft Excel และ Google Sheets เปิดแก้ไขช่องสีครีมอ่อนได้ทันที ไม่มีล็อกรหัสผ่าน
@@ -1185,7 +1246,7 @@ export function PayrollTaxKnowledgePage() {
               03. ตลาดความรู้ (Knowledge Market)
             </p>
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#1E1B18] dark:text-orange-50 [text-wrap:balance]">
-              8 บทเรียนเจาะลึกเกณฑ์หักภาษีเงินเดือน &amp; กฎหมายแรงงาน
+              9 บทเรียนเจาะลึกเกณฑ์หักภาษีเงินเดือน, ต่างชาติ &amp; กฎหมายแรงงาน
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-300">
               คลิกที่แต่ละบทเรียนเพื่อเปิดอ่านตัวอย่างตัวเลขจริง สูตรคำนวณ มาตรากฎหมายอ้างอิง และไฟล์ Excel ประจำบท
@@ -1326,6 +1387,7 @@ export function PayrollTaxKnowledgePage() {
               { id: 'brackets', label: 'ขั้นบันไดภาษี (0%–35%)' },
               { id: 'allowances', label: 'ค่าใช้จ่าย & ลดหย่อน' },
               { id: 'severance', label: 'ค่าชดเชยเลิกจ้าง ม.118' },
+              { id: 'expat', label: 'ภาษีออกให้ชาวต่างชาติ (Gross-Up)' },
               { id: 'calendar', label: 'ปฏิทินยื่นแบบ ภ.ง.ด.1 / 50 ทวิ' },
             ].map((tab) => (
               <button
@@ -1529,6 +1591,74 @@ export function PayrollTaxKnowledgePage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {legalTab === 'expat' && (
+            <div className="space-y-4">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm min-w-[860px]">
+                  <thead>
+                    <tr className="text-left text-stone-500 dark:text-stone-400 border-b border-orange-200/80 dark:border-orange-900/40">
+                      <th className="py-3 pr-3 font-semibold">ประเภทเงินได้</th>
+                      <th className="py-3 px-3 font-semibold">สถานะผู้รับ</th>
+                      <th className="py-3 px-3 font-semibold">อัตราหัก</th>
+                      <th className="py-3 px-3 font-semibold">สูตรออกให้ตลอดไป</th>
+                      <th className="py-3 px-3 font-semibold text-right">Net 100k → ภาษี</th>
+                      <th className="py-3 px-3 font-semibold text-right">Gross ยื่นแบบ</th>
+                      <th className="py-3 pl-3 font-semibold">แบบฟอร์ม</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-orange-100 dark:divide-orange-900/30 tabular-nums">
+                    {FOREIGN_GROSSUP_RATES.map((row) => (
+                      <tr key={row.id} className="hover:bg-orange-50/40 dark:hover:bg-[#2A201B]/50">
+                        <td className="py-3.5 pr-3 font-semibold text-[#1E1B18] dark:text-orange-50">
+                          {row.incomeType}
+                          <span className="block text-[11px] font-normal text-stone-500 mt-0.5">
+                            {row.legalRef}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 text-stone-600 dark:text-stone-300">
+                          {row.recipientStatus}
+                        </td>
+                        <td className="py-3.5 px-3 font-mono font-bold text-orange-600 dark:text-orange-400 whitespace-nowrap">
+                          {row.whtRateLabel}
+                        </td>
+                        <td className="py-3.5 px-3 font-mono text-xs text-stone-700 dark:text-stone-200">
+                          {row.grossUpFormula}
+                          <span className="block text-[11px] text-stone-500">
+                            ({row.multiplierPercent})
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-mono font-semibold text-orange-600 dark:text-orange-400 whitespace-nowrap">
+                          {row.exampleNet100kTax}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {row.exampleNet100kGross}
+                        </td>
+                        <td className="py-3.5 pl-3 text-xs text-stone-600 dark:text-stone-300">
+                          {row.formToFile}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="rounded-2xl bg-orange-50/70 dark:bg-[#2A201B] border border-orange-200/70 dark:border-orange-900/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-stone-700 dark:text-stone-200">
+                <p className="leading-relaxed">
+                  <strong>*หมายเหตุ:</strong> ตัวอย่างเงินเดือน Expat 100,000 บ./ด. คำนวณเบื้องต้นกรณีโสด (ลดหย่อนส่วนตัว 60,000 + ปกส. 10,500) และสำหรับค่าบริการนำเข้าจากต่างประเทศ อย่าลืมตรวจสอบอนุสัญญาภาษีซ้อน (DTA) และยื่น VAT 7% ด้วยแบบ <strong>ภ.พ.36</strong>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimulatorMode('expat-grossup');
+                    scrollToSection('tax-simulator');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold whitespace-nowrap shrink-0"
+                >
+                  เปิดเครื่องคำนวณต่างชาติ
+                </button>
+              </div>
             </div>
           )}
         </div>

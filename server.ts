@@ -43,6 +43,7 @@ import {
 } from './src/services/excelGenerator.ts';
 import {
   generateCustomPayrollTaxWorkbook,
+  generateExpatGrossUpWorkbook,
   generatePayrollTaxTemplateBuffer,
 } from './src/services/payrollTaxExcelGenerator.ts';
 import {
@@ -1199,7 +1200,75 @@ async function startServer() {
     }
   });
 
-  // Public free download for the 8 Payroll Tax & Labor Law sample Excel (.xlsx) templates
+  // Public free Excel export for Expat / Foreign Payee Full-Net Gross-Up simulator
+  app.get('/api/payroll-tax-templates/expat-export', async (req, res) => {
+    try {
+      const clampNum = (raw: unknown, fallback: number, min: number, max: number) => {
+        const parsed = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : NaN;
+        if (!Number.isFinite(parsed)) return fallback;
+        return Math.min(max, Math.max(min, parsed));
+      };
+
+      const scenario = req.query.scenario === 'foreign-service' ? 'foreign-service' : 'expat-salary';
+      const rawCurrency = String(req.query.currency || 'THB').toUpperCase();
+      const currency = ['THB', 'USD', 'EUR', 'JPY', 'SGD', 'GBP'].includes(rawCurrency)
+        ? rawCurrency
+        : 'THB';
+      const fxRate = Number(clampNum(req.query.fxRate, 1, 0.0001, 500).toFixed(4));
+      const netSalaryThb = Math.round(clampNum(req.query.netSalary, 100000, 0, 50_000_000));
+      const netBenefitThb = Math.round(clampNum(req.query.netBenefit, 0, 0, 20_000_000));
+      const netBonusThb = Math.round(clampNum(req.query.netBonus, 0, 0, 100_000_000));
+      const rawMethod = String(req.query.expatMethod || 'forever');
+      const expatMethod =
+        rawMethod === 'once' || rawMethod === 'flat17' ? rawMethod : 'forever';
+      const isTaxResident = req.query.isTaxResident !== '0';
+      const companyPaysSso = req.query.companyPaysSso === '1';
+      const monthlySsoThb = Math.round(clampNum(req.query.monthlySso, 875, 0, 2000));
+      const annualAllowancesWithoutSsoThb = Math.round(
+        clampNum(req.query.annualAllowances, 60000, 0, 5_000_000)
+      );
+      const serviceNetThb = Math.round(clampNum(req.query.serviceNet, 100000, 0, 500_000_000));
+      const flatRatePct = Number(clampNum(req.query.flatRate, 15, 0, 35).toFixed(2));
+      const flatMode = req.query.flatMode === 'once' ? 'once' : 'forever';
+      const includePp36Vat = req.query.includePp36 !== '0';
+
+      const buffer = await generateExpatGrossUpWorkbook({
+        scenario,
+        currency,
+        fxRate,
+        netSalaryThb,
+        netBenefitThb,
+        netBonusThb,
+        expatMethod,
+        isTaxResident,
+        companyPaysSso,
+        monthlySsoThb,
+        annualAllowancesWithoutSsoThb,
+        serviceNetThb,
+        flatRatePct,
+        flatMode,
+        includePp36Vat,
+      });
+
+      const safeFilename =
+        scenario === 'expat-salary'
+          ? `Expat_GrossUp_Salary_${netSalaryThb}THB.xlsx`
+          : `Foreign_WHT_GrossUp_${Math.round(flatRatePct)}pct_${serviceNetThb}THB.xlsx`;
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(buffer);
+    } catch (error) {
+      console.error('Expat gross-up export failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถสร้างไฟล์รายงานภาษีชาวต่างชาติได้ในขณะนี้' });
+    }
+  });
+
+  // Public free download for the 9 Payroll Tax & Labor Law sample Excel (.xlsx) templates
   app.get('/api/payroll-tax-templates/:slug/download', async (req, res) => {
     try {
       const slug = String(req.params.slug || '').trim();

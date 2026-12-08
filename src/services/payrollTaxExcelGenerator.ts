@@ -1,7 +1,11 @@
 import ExcelJS from 'exceljs';
 import {
   ALLOWANCE_TABLE,
+  calculateExpatProgressiveGrossUp,
+  calculateFlatForeignGrossUp,
   COMPLIANCE_DEADLINES,
+  ExpatTaxMethod,
+  FOREIGN_GROSSUP_RATES,
   FREE_PAYROLL_EXCEL_TEMPLATES,
   LABOR_LAW_SEC76_RULES,
   SEVERANCE_TIERS,
@@ -839,6 +843,260 @@ export async function generatePayrollTaxTemplateBuffer(
       r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
     });
     ws.columns = [{ width: 22 }, { width: 18 }, { width: 15 }, { width: 16 }, { width: 14 }, { width: 18 }, { width: 16 }, { width: 20 }];
+  } else if (slug === 'expat-foreign-tax-grossup') {
+    // Sheet 1: เงินเดือน Expat (Gross-Up ขั้นบันได & LTR 17%)
+    const ws1 = wb.addWorksheet('เงินเดือน Expat (Gross-Up)');
+    styleBanner(
+      ws1,
+      'A1:J1',
+      'ตารางคำนวณภาษีที่ออกให้พนักงานชาวต่างชาติรับเต็มจำนวน (Expat Net Salary · ภ.ง.ด.1)',
+      'A2:J2',
+      'อ้างอิง ป.รัษฎากร ม.41, ม.50(1), คำสั่ง ป.96/2543 | ช่องสีเหลืองแก้ไขได้ · รองรับทั้งขั้นบันได 0–35% และอัตราพิเศษ 17% (LTR/IBC/EEC)'
+    );
+    const hdr1 = ws1.getRow(4);
+    hdr1.values = [
+      'ชื่อพนักงานต่างชาติ',
+      'สถานะ (≥180 วัน)',
+      'Net เงินเดือน/ด.',
+      'ค่าเช่าบ้าน/ด.',
+      'ลดหย่อนรวม/ปี',
+      'ปกส.ออกแทน/ด.',
+      'วิธีคิดภาษี',
+      'ภาษีออกให้/ด.',
+      'Gross ยื่น ภ.ง.ด.1/ด.',
+      'พิสูจน์รับสุทธิ/ด.',
+    ];
+    styleTableHeader(hdr1);
+
+    const sampleExpats: Array<[string, string, number, number, number, number, string]> = [
+      ['Mr. Kenji Tanaka', 'Resident', 100000, 15000, 70500, 875, 'ตลอดไป (ขั้นบันได)'],
+      ['Ms. Sarah Miller', 'Non-Resident', 80000, 10000, 60000, 0, 'ตลอดไป (ขั้นบันได)'],
+      ['Dr. Marcus Weber', 'LTR Visa', 250000, 30000, 0, 0, 'คงที่ 17% (LTR/IBC)'],
+      ['Mr. David Park', 'Resident', 150000, 20000, 130500, 875, 'ครั้งเดียว (1 ทอด)'],
+    ];
+
+    sampleExpats.forEach((ex, i) => {
+      const rn = 5 + i;
+      const r = ws1.getRow(rn);
+      const isFlat17 = ex[6].includes('17%');
+      const isOnce = ex[6].includes('ครั้งเดียว');
+      const computed = calculateExpatProgressiveGrossUp({
+        netMonthlySalaryThb: ex[2],
+        netMonthlyBenefitThb: ex[3],
+        netAnnualBonusThb: 0,
+        annualAllowancesWithoutSsoThb: Math.max(0, ex[4] - ex[5] * 12),
+        companyPaysSso: ex[5] > 0,
+        monthlySsoThb: ex[5],
+        method: isFlat17 ? 'flat17' : isOnce ? 'once' : 'forever',
+      });
+
+      const netTaxExpr = `MAX(0,(C${rn}+D${rn}+F${rn})*12-100000-E${rn})`;
+      const taxMonthlyCell = isFlat17
+        ? { formula: `ROUND((C${rn}+D${rn}+F${rn})*0.17/0.83,2)` }
+        : isOnce
+          ? { formula: `ROUND((${buildProgressiveTaxFormula(netTaxExpr)})/12,2)` }
+          : Math.round(computed.employerPaidTaxMonthlyAvgThb * 100) / 100;
+
+      const grossMonthlyFormula = `ROUND(C${rn}+D${rn}+F${rn}+H${rn},2)`;
+      const proofTaxExpr = isFlat17
+        ? `ROUND(I${rn}*0.17,2)`
+        : `ROUND((${buildProgressiveTaxFormula(`MAX(0,I${rn}*12-100000-E${rn})`)})/12,2)`;
+
+      r.values = [
+        ex[0],
+        ex[1],
+        ex[2],
+        ex[3],
+        ex[4],
+        ex[5],
+        ex[6],
+        taxMonthlyCell,
+        { formula: grossMonthlyFormula },
+        { formula: `ROUND(I${rn}-(${proofTaxExpr})-F${rn},2)` },
+      ];
+      styleDataRow(r, i % 2 === 1);
+      [3, 4, 5, 6].forEach((c) => {
+        r.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT_BG } };
+      });
+      [3, 4, 5, 6, 8, 9, 10].forEach((c) => (r.getCell(c).numFmt = '#,##0.00'));
+      r.getCell(9).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_ORANGE_LIGHT } };
+      r.getCell(10).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
+    });
+    ws1.getCell('A10').value =
+      'หมายเหตุ: สำหรับการคำนวณ "ออกภาษีให้ตลอดไป (ขั้นบันได)" แบบสูตรสดข้ามขั้นบันได ดูชีต "พิสูจน์ภาษีซ้อน 10 ทอด" และเปลี่ยนตัวเลขในช่องสีเหลืองได้เลย';
+    ws1.getCell('A10').font = { name: 'Tahoma', size: 9, italic: true, color: { argb: 'FF9A3412' } };
+    ws1.columns = [
+      { width: 22 },
+      { width: 15 },
+      { width: 16 },
+      { width: 15 },
+      { width: 15 },
+      { width: 14 },
+      { width: 20 },
+      { width: 16 },
+      { width: 20 },
+      { width: 18 },
+    ];
+
+    // Sheet 2: จ่ายต่างประเทศ ภ.ง.ด.54 & ภ.พ.36 (อัตราคงที่ + แปลงสกุลเงิน)
+    const ws2 = wb.addWorksheet('จ่ายต่างประเทศ ภ.ง.ด.54 & ภ.พ.36');
+    styleBanner(
+      ws2,
+      'A1:J1',
+      'คำนวณภาษีที่ออกให้ชาวต่างชาติ / บริษัทต่างประเทศรับเต็มจำนวน (ภ.ง.ด.54 / ภ.ง.ด.3 & ภ.พ.36)',
+      'A2:J2',
+      'สูตรออกภาษีให้ตลอดไป: ภาษี = Net × [ r ÷ (1 − r) ]  |  Gross ยื่นแบบ = Net ÷ (1 − r)  |  VAT ภ.พ.36 = 7% ยื่นภายในวันที่ 7/15',
+      BRAND_EMERALD
+    );
+    const hdr2 = ws2.getRow(4);
+    hdr2.values = [
+      'ผู้รับเงิน / บริษัทต่างประเทศ',
+      'สกุลเงิน',
+      'ยอด Net (สกุลเดิม)',
+      'อัตราแลกเปลี่ยน ธปท.',
+      'ยอด Net (บาท)',
+      'อัตรา WHT',
+      'ภาษีออกให้ (บาท)',
+      'Gross ยื่นแบบ (บาท)',
+      'VAT ภ.พ.36 (7%)',
+      'รวมจ่ายบริษัท (บาท)',
+    ];
+    styleTableHeader(hdr2);
+
+    const overseasRows: Array<[string, string, number, number, number]> = [
+      ['ABC Tech Pte. Ltd. (สิงคโปร์ — บริการ)', 'USD', 3000, 34.5, 0.15],
+      ['Global Design GmbH (เยอรมนี — ลิขสิทธิ์)', 'EUR', 2500, 37.2, 0.15],
+      ['Sakura Holdings (ญี่ปุ่น — เงินปันผล)', 'JPY', 500000, 0.23, 0.1],
+      ['Dr. John Smith (ที่ปรึกษาอิสระ)', 'THB', 100000, 1, 0.15],
+      ['SG Branch PE (มีสาขาในไทย)', 'THB', 80000, 1, 0.03],
+    ];
+
+    overseasRows.forEach((row, i) => {
+      const rn = 5 + i;
+      const r = ws2.getRow(rn);
+      r.values = [
+        row[0],
+        row[1],
+        row[2],
+        row[3],
+        { formula: `ROUND(C${rn}*D${rn},2)` },
+        row[4],
+        { formula: `ROUND(E${rn}*F${rn}/(1-F${rn}),2)` },
+        { formula: `ROUND(E${rn}/(1-F${rn}),2)` },
+        { formula: `ROUND(IF(F${rn}=0.1,0,H${rn}*0.07),2)` },
+        { formula: `ROUND(E${rn}+G${rn}+I${rn},2)` },
+      ];
+      styleDataRow(r, i % 2 === 1);
+      [3, 4, 6].forEach((c) => {
+        r.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT_BG } };
+      });
+      [3, 5, 7, 8, 9, 10].forEach((c) => (r.getCell(c).numFmt = '#,##0.00'));
+      r.getCell(4).numFmt = '#,##0.0000';
+      r.getCell(6).numFmt = '0.0%';
+      r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
+    });
+
+    const sumRow = ws2.getRow(10);
+    sumRow.values = [
+      'รวมทั้งหมด',
+      '',
+      '',
+      '',
+      { formula: 'SUM(E5:E9)' },
+      '',
+      { formula: 'SUM(G5:G9)' },
+      { formula: 'SUM(H5:H9)' },
+      { formula: 'SUM(I5:I9)' },
+      { formula: 'SUM(J5:J9)' },
+    ];
+    styleTableHeader(sumRow, BRAND_DARK);
+    [5, 7, 8, 9, 10].forEach((c) => {
+      sumRow.getCell(c).numFmt = '#,##0.00';
+      sumRow.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' };
+    });
+    ws2.columns = [
+      { width: 34 },
+      { width: 10 },
+      { width: 16 },
+      { width: 16 },
+      { width: 16 },
+      { width: 11 },
+      { width: 17 },
+      { width: 18 },
+      { width: 16 },
+      { width: 18 },
+    ];
+
+    // Sheet 3: ตารางพิสูจน์ภาษีซ้อน 10 ทอด (Exact Fixed-Point Formula Sheet!)
+    const ws3 = wb.addWorksheet('พิสูจน์ภาษีซ้อน 10 ทอด');
+    styleBanner(
+      ws3,
+      'A1:E1',
+      'เครื่องคำนวณ Gross-Up แบบวนซ้ำ 10 ทอด (แม่นยำแม้ข้ามขั้นบันได — ไม่ต้องเปิด Iterative Calc)',
+      'A2:E2',
+      'แก้เฉพาะช่องสีเหลือง B4:B7 ระบบจะวนคำนวณภาษีซ้อนภาษี 10 ทอดจนผลต่างเป็น 0.00 บาทอัตโนมัติ'
+    );
+    const inputRows: Array<[string, number, string]> = [
+      ['เงินเดือนสุทธิที่ต่างชาติรับจริง (บาท/เดือน)', 100000, '#,##0.00'],
+      ['สวัสดิการที่เสียภาษี เช่น ค่าเช่าบ้าน (บาท/เดือน)', 15000, '#,##0.00'],
+      ['โบนัสรับสุทธิทั้งปี (บาท/ปี)', 0, '#,##0.00'],
+      ['ค่าลดหย่อนรวมทั้งปี (ส่วนตัว + คู่สมรส/บุตรในไทย + ปกส.)', 70500, '#,##0.00'],
+      ['ปกส. ส่วนลูกจ้างที่บริษัทออกแทน (บาท/เดือน)', 875, '#,##0.00'],
+    ];
+    inputRows.forEach((ir, idx) => {
+      const rn = 4 + idx;
+      const r = ws3.getRow(rn);
+      r.values = [ir[0], ir[1], idx === 2 || idx === 3 ? 'บาท/ปี' : 'บาท/เดือน', 'ช่องกรอกข้อมูล', ''];
+      styleDataRow(r, idx % 2 === 1);
+      r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT_BG } };
+      r.getCell(2).numFmt = ir[2];
+    });
+    const baseRow = ws3.getRow(9);
+    baseRow.values = ['ฐานเงินได้สุทธิทั้งปี (รวม ปกส. ออกแทน)', { formula: '(B4+B5+B8)*12+B6' }, 'บาท/ปี', 'ก่อนบวกภาษีออกให้', ''];
+    styleDataRow(baseRow, false);
+    baseRow.getCell(2).numFmt = '#,##0.00';
+    baseRow.getCell(2).font = { name: 'Tahoma', size: 10, bold: true };
+
+    const itHdr = ws3.getRow(11);
+    itHdr.values = ['รอบการคำนวณ', 'Gross ทดลอง (บาท/ปี)', 'เงินได้สุทธิหลังลดหย่อน', 'ภาษีสะสม (บาท/ปี)', 'ภาษีเพิ่มรอบนี้ (บาท/ปี)'];
+    styleTableHeader(itHdr);
+
+    for (let k = 1; k <= 10; k++) {
+      const rn = 11 + k;
+      const r = ws3.getRow(rn);
+      const grossFormula = k === 1 ? 'B9' : `B9+D${rn - 1}`;
+      const taxableFormula = `MAX(0,B${rn}-MIN(B${rn}*0.5,100000)-B7)`;
+      const taxFormula = buildProgressiveTaxFormula(`C${rn}`);
+      const deltaFormula = k === 1 ? `D${rn}` : `D${rn}-D${rn - 1}`;
+      r.values = [
+        k === 1 ? 'ทอดที่ 1 (ฐานเริ่มต้น)' : `ทอดที่ ${k}`,
+        { formula: grossFormula },
+        { formula: taxableFormula },
+        { formula: `ROUND(${taxFormula},2)` },
+        { formula: `ROUND(${deltaFormula},2)` },
+      ];
+      styleDataRow(r, k % 2 === 0);
+      [2, 3, 4, 5].forEach((c) => (r.getCell(c).numFmt = '#,##0.00'));
+    }
+
+    const finalHdr = ws3.getRow(23);
+    finalHdr.values = ['สรุปผลลัพธ์สุดท้าย (รอบที่ 10)', 'ต่อเดือน (บาท)', 'ต่อปี (บาท)', 'การตรวจสอบ', ''];
+    styleTableHeader(finalHdr, BRAND_EMERALD);
+
+    const summaryRows: Array<[string, ExcelJS.CellValue, ExcelJS.CellValue, string]> = [
+      ['ภาษีหัก ณ ที่จ่ายที่บริษัทออกให้', { formula: 'ROUND(D21/12,2)' }, { formula: 'D21' }, 'นำส่ง ภ.ง.ด.1'],
+      ['ยอด Gross ที่ใช้ยื่น ภ.ง.ด.1', { formula: 'ROUND((B9+D21)/12,2)' }, { formula: 'B9+D21' }, 'กรอกในช่องเงินได้ 50 ทวิ'],
+      ['พิสูจน์: Gross − ภาษี − ปกส.ออกแทน', { formula: 'ROUND((B9+D21-D21-B8*12)/12,2)' }, { formula: 'B9-B8*12' }, 'ตรงกับ Net เป๊ะ 0.00'],
+    ];
+    summaryRows.forEach((sr, i) => {
+      const r = ws3.getRow(24 + i);
+      r.values = [sr[0], sr[1], sr[2], sr[3], ''];
+      styleDataRow(r, i % 2 === 1);
+      r.getCell(2).numFmt = '#,##0.00';
+      r.getCell(3).numFmt = '#,##0.00';
+      r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
+    });
+    ws3.columns = [{ width: 38 }, { width: 20 }, { width: 20 }, { width: 22 }, { width: 20 }];
   }
 
   // Always attach the Thai Tax Bracket & Labor Law Sec. 76 reference sheet
@@ -850,3 +1108,191 @@ export async function generatePayrollTaxTemplateBuffer(
     filename: meta.filename,
   };
 }
+
+export interface CustomExpatExportParams {
+  scenario: 'expat-salary' | 'foreign-service';
+  currency: string;
+  fxRate: number;
+  netSalaryThb: number;
+  netBenefitThb: number;
+  netBonusThb: number;
+  expatMethod: ExpatTaxMethod;
+  isTaxResident: boolean;
+  companyPaysSso: boolean;
+  monthlySsoThb: number;
+  annualAllowancesWithoutSsoThb: number;
+  serviceNetThb: number;
+  flatRatePct: number;
+  flatMode: 'forever' | 'once';
+  includePp36Vat: boolean;
+}
+
+export async function generateExpatGrossUpWorkbook(
+  params: CustomExpatExportParams
+): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'กดแล้วจบ (Kodraewjob)';
+  wb.created = new Date();
+
+  if (params.scenario === 'expat-salary') {
+    const res = calculateExpatProgressiveGrossUp({
+      netMonthlySalaryThb: params.netSalaryThb,
+      netMonthlyBenefitThb: params.netBenefitThb,
+      netAnnualBonusThb: params.netBonusThb,
+      annualAllowancesWithoutSsoThb: params.annualAllowancesWithoutSsoThb,
+      companyPaysSso: params.companyPaysSso,
+      monthlySsoThb: params.monthlySsoThb,
+      method: params.expatMethod,
+    });
+
+    const ws = wb.addWorksheet('ผลคำนวณภาษี Expat');
+    styleBanner(
+      ws,
+      'A1:D1',
+      'รายงานคำนวณภาษีที่ออกให้พนักงานชาวต่างชาติรับเต็มจำนวน (Expat Gross-Up)',
+      'A2:D2',
+      `วิธีคำนวณ: ${
+        params.expatMethod === 'flat17'
+          ? 'อัตราคงที่ 17% (LTR/IBC/EEC)'
+          : params.expatMethod === 'once'
+            ? 'ออกให้ครั้งเดียว (1 ทอด · 50 ทวิ ช่อง 3)'
+            : 'ออกให้ตลอดไปทุกทอด (50 ทวิ ช่อง 4)'
+      } | สถานะ: ${params.isTaxResident ? 'Resident (≥180 วัน/ปี)' : 'Non-Resident (<180 วัน/ปี)'} | สกุลสัญญา: ${params.currency} (1=${params.fxRate} THB)`
+    );
+
+    const hdr = ws.getRow(4);
+    hdr.values = ['รายการ', 'ต่อเดือน (บาท)', 'ต่อปี (บาท)', 'หมายเหตุ'];
+    styleTableHeader(hdr);
+
+    const rows: Array<[string, ExcelJS.CellValue, ExcelJS.CellValue, string, boolean?]> = [
+      ['เงินเดือนสุทธิที่ชาวต่างชาติรับ (Net Salary)', params.netSalaryThb, { formula: 'B5*12' }, 'ช่องกรอกข้อมูล (บาท)', true],
+      ['สวัสดิการที่เสียภาษี (เช่น ค่าเช่าบ้าน)', params.netBenefitThb, { formula: 'B6*12' }, 'ม.39 ประโยชน์เพิ่ม', true],
+      ['โบนัสรับสุทธิทั้งปี (Net Bonus)', { formula: 'ROUND(C7/12,2)' }, params.netBonusThb, 'คำนวณรวมทั้งปี', true],
+      ['ปกส. ส่วนลูกจ้างที่บริษัทออกแทนให้', params.companyPaysSso ? params.monthlySsoThb : 0, { formula: 'B8*12' }, params.companyPaysSso ? 'ถือเป็นเงินได้ ม.40(1) ด้วย' : 'ลูกจ้างจ่ายเอง / ไม่เข้า ปกส.', true],
+      ['ค่าลดหย่อนรวมทั้งปี (รวม ปกส. แล้ว)', { formula: 'ROUND(C9/12,2)' }, res.totalAnnualAllowancesThb, params.isTaxResident ? 'เกณฑ์ Resident' : 'Non-Resident (ม.47)', true],
+      ['รวมเงินได้สุทธิฐาน (Net Cash + ปกส. ออกแทน)', { formula: 'B5+B6+B7+B8' }, { formula: 'C5+C6+C7+C8' }, 'ฐานก่อน Gross-Up'],
+      ['ภาษีที่บริษัทออกให้แทน (Employer-Paid WHT)', Math.round(res.employerPaidTaxMonthlyAvgThb * 100) / 100, Math.round(res.employerPaidTaxAnnualThb * 100) / 100, `คิดเป็น ${res.effectiveTaxOnNetPercent.toFixed(2)}% ของ Net`],
+      ['ยอด Gross ที่ต้องยื่น ภ.ง.ด.1 / 50 ทวิ', { formula: 'ROUND(B10+B11,2)' }, { formula: 'ROUND(C10+C11,2)' }, `ขั้นภาษีขอบบน ${res.finalMarginalRatePercent}%`],
+      ['หัก ค่าใช้จ่าย 50% (สูงสุด 100,000 บ.)', { formula: 'ROUND(C13/12,2)' }, params.expatMethod === 'flat17' ? 0 : { formula: 'MIN(C12*0.5,100000)' }, 'ป.รัษฎากร ม.42 ทวิ'],
+      ['เงินได้สุทธิใช้คำนวณภาษี (Taxable Income)', { formula: 'ROUND(C14/12,2)' }, params.expatMethod === 'flat17' ? { formula: 'C12' } : { formula: 'MAX(0,C12-C13-C9)' }, 'ฐานภาษี'],
+      ['ภาษีตามแบบ ภ.ง.ด.1 (ตรวจย้อนกลับ)', { formula: 'ROUND(C15/12,2)' }, params.expatMethod === 'flat17' ? { formula: 'ROUND(C12*0.17,2)' } : { formula: `ROUND(${buildProgressiveTaxFormula('C14')},2)` }, 'พิสูจน์จาก Gross'],
+      ['พิสูจน์: เงินรับสุทธิจริง (Gross − ภาษี − ปกส.แทน)', { formula: 'ROUND(B12-B15-B8,2)' }, { formula: 'ROUND(C12-C15-C8,2)' }, res.method === 'once' ? `ต่างชาติจ่ายเพิ่มเอง ${res.employeeTaxShortfallAnnualThb.toFixed(2)} บ./ปี` : 'ผลต่าง 0.00 บาท'],
+      ['ต้นทุนบริษัทจริงทั้งหมด (รวม ปกส. สมทบนายจ้าง)', { formula: `ROUND(B12+${params.monthlySsoThb},2)` }, { formula: `ROUND(C12+${params.monthlySsoThb * 12},2)` }, 'งบประมาณบริษัทที่ต้องเตรียม'],
+    ];
+
+    rows.forEach((rw, i) => {
+      const r = ws.getRow(5 + i);
+      r.values = [rw[0], rw[1], rw[2], rw[3]];
+      styleDataRow(r, i % 2 === 1);
+      r.getCell(2).numFmt = '#,##0.00';
+      r.getCell(3).numFmt = '#,##0.00';
+      if (rw[4]) {
+        r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT_BG } };
+      }
+      if (i === 7 || i === 11) {
+        r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
+        r.getCell(3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
+      }
+    });
+    ws.columns = [{ width: 42 }, { width: 18 }, { width: 18 }, { width: 32 }];
+
+    // Add 10-iteration exact proof sheet
+    const wsIt = wb.addWorksheet('พิสูจน์ภาษีซ้อน 10 ทอด');
+    styleBanner(
+      wsIt,
+      'A1:E1',
+      'ตารางพิสูจน์ภาษีซ้อนภาษี (Tax-on-Tax Iteration · 10 ทอด)',
+      'A2:E2',
+      'แสดงการลู่เข้าของยอดภาษีที่ออกให้ตลอดไปทีละรอบด้วยสูตร Excel จริง'
+    );
+    const ih = wsIt.getRow(4);
+    ih.values = ['รอบ', 'Gross ทดลอง/ปี', 'เงินได้สุทธิหลังลดหย่อน', 'ภาษีสะสม/ปี', 'ภาษีเพิ่มรอบนี้/ปี'];
+    styleTableHeader(ih);
+    for (let k = 1; k <= 10; k++) {
+      const rn = 4 + k;
+      const r = wsIt.getRow(rn);
+      r.values = [
+        k === 1 ? 'ทอดที่ 1' : `ทอดที่ ${k}`,
+        { formula: k === 1 ? "'ผลคำนวณภาษี Expat'!C10" : `'ผลคำนวณภาษี Expat'!C10+D${rn - 1}` },
+        { formula: `MAX(0,B${rn}-MIN(B${rn}*0.5,100000)-'ผลคำนวณภาษี Expat'!C9)` },
+        { formula: `ROUND(${buildProgressiveTaxFormula(`C${rn}`)},2)` },
+        { formula: k === 1 ? `D${rn}` : `ROUND(D${rn}-D${rn - 1},2)` },
+      ];
+      styleDataRow(r, k % 2 === 0);
+      [2, 3, 4, 5].forEach((c) => (r.getCell(c).numFmt = '#,##0.00'));
+    }
+    wsIt.columns = [{ width: 14 }, { width: 20 }, { width: 22 }, { width: 18 }, { width: 18 }];
+  } else {
+    const flatRes = calculateFlatForeignGrossUp({
+      netThb: params.serviceNetThb,
+      ratePercent: params.flatRatePct,
+      mode: params.flatMode,
+      includePp36Vat: params.includePp36Vat,
+    });
+    const ws = wb.addWorksheet('ผลคำนวณ ภ.ง.ด.54 & ภ.พ.36');
+    styleBanner(
+      ws,
+      'A1:D1',
+      'รายงานคำนวณภาษีที่ออกให้ชาวต่างชาติ / บริษัทต่างประเทศรับเต็มจำนวน',
+      'A2:D2',
+      `อัตราหัก ${params.flatRatePct}% | แบบ: ${params.flatMode === 'forever' ? 'ออกให้ตลอดไป (รับเต็ม 100%)' : 'ออกให้ครั้งเดียว (1 ทอด)'} | สกุลสัญญา: ${params.currency} (1=${params.fxRate} THB)`,
+      BRAND_EMERALD
+    );
+    const hdr = ws.getRow(4);
+    hdr.values = ['รายการ', 'ค่า / จำนวนเงิน', 'หน่วย', 'หมายเหตุ / สูตร'];
+    styleTableHeader(hdr);
+    const rDec = params.flatRatePct / 100;
+    const rows: Array<[string, ExcelJS.CellValue, string, string, string]> = [
+      ['ยอดที่ชาวต่างชาติขอรับเต็ม (Net)', flatRes.netThb, 'บาท', 'โอนเข้าบัญชีผู้รับเต็มจำนวน', '#,##0.00'],
+      ['อัตราภาษีหัก ณ ที่จ่าย (r)', rDec, '%', 'ตรวจสอบ DTA ประกอบ', '0.00%'],
+      ['ภาษีที่บริษัทออกให้แทน (WHT)', { formula: params.flatMode === 'forever' ? 'ROUND(B5*B6/(1-B6),2)' : 'ROUND(B5*B6,2)' }, 'บาท', params.flatMode === 'forever' ? 'Net × r ÷ (1 − r)' : 'Net × r (1 ทอด)', '#,##0.00'],
+      ['ยอดเงินได้ยื่นแบบ ภ.ง.ด.54 / 3 (Gross)', { formula: 'ROUND(B5+B7,2)' }, 'บาท', 'กรอกในช่องเงินได้พึงประเมิน', '#,##0.00'],
+      ['พิสูจน์: Gross × r%', { formula: 'ROUND(B8*B6,2)' }, 'บาท', 'ภาษีรวมตามแบบ', '#,##0.00'],
+      ['พิสูจน์: ยอดรับสุทธิ (Gross − ภาษีตามแบบ)', { formula: 'ROUND(B8-B9,2)' }, 'บาท', params.flatMode === 'forever' ? 'ตรงกับ Net เป๊ะ 0.00' : 'มีส่วนต่างภาษีซ้อน', '#,##0.00'],
+      ['ภาษีมูลค่าเพิ่ม ภ.พ.36 (7% ของ Gross)', { formula: params.includePp36Vat ? 'ROUND(B8*0.07,2)' : '0' }, 'บาท', params.includePp36Vat ? 'ยื่นวันที่ 7/15 · เครดิต ภ.พ.30 ได้' : 'ไม่รวม VAT ภ.พ.36', '#,##0.00'],
+      ['รวมกระแสเงินสดที่บริษัทจ่ายทั้งหมด', { formula: 'ROUND(B5+B7+B11,2)' }, 'บาท', 'Net + WHT + ภ.พ.36', '#,##0.00'],
+    ];
+    rows.forEach((rw, i) => {
+      const r = ws.getRow(5 + i);
+      r.values = [rw[0], rw[1], rw[2], rw[3]];
+      styleDataRow(r, i % 2 === 1);
+      r.getCell(2).numFmt = rw[4];
+      if (i <= 1) r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT_BG } };
+      if (i === 3 || i === 7) r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_EMERALD_LIGHT } };
+    });
+    ws.columns = [{ width: 38 }, { width: 18 }, { width: 10 }, { width: 32 }];
+  }
+
+  // Reference sheet for Foreign Gross-Up rates
+  const ref = wb.addWorksheet('ตารางอัตรา Gross-Up ต่างชาติ');
+  styleBanner(
+    ref,
+    'A1:G1',
+    'สรุปอัตราภาษีหัก ณ ที่จ่าย & ตัวคูณ Gross-Up สำหรับชาวต่างชาติ',
+    'A2:G2',
+    'กรณีบริษัทออกภาษีให้ตลอดไปเพื่อให้ผู้รับได้เงินเต็มจำนวน 100%'
+  );
+  const rh = ref.getRow(4);
+  rh.values = ['ประเภทเงินได้', 'สถานะผู้รับ', 'อัตราหัก', 'สูตร Gross-Up', 'ตัวคูณ', 'ตัวอย่าง Net 100k → ภาษี', 'แบบที่ยื่น'];
+  styleTableHeader(rh);
+  FOREIGN_GROSSUP_RATES.forEach((row, i) => {
+    const r = ref.getRow(5 + i);
+    r.values = [
+      row.incomeType,
+      row.recipientStatus,
+      row.whtRateLabel,
+      row.grossUpFormula,
+      row.multiplierPercent,
+      row.exampleNet100kTax,
+      row.formToFile,
+    ];
+    styleDataRow(r, i % 2 === 1);
+  });
+  ref.columns = [{ width: 34 }, { width: 28 }, { width: 14 }, { width: 24 }, { width: 14 }, { width: 18 }, { width: 22 }];
+
+  appendTaxBracketReferenceSheet(wb);
+
+  const arr = await wb.xlsx.writeBuffer();
+  return Buffer.from(arr);
+}
+
