@@ -80,23 +80,40 @@ const logoUpload = multer({
 });
 
 const VALID_MODULE_KEYS = new Set([
-  'pos',
-  'accounting',
-  'hr_payroll',
+  // Core 25 enterprise record modules
+  'hr_management',
   'attendance',
-  'leave',
+  'hr_payroll',
+  'manufacturing',
+  'production_planning',
+  'mrp_bom',
+  'quality_control',
+  'quality_assurance',
+  'cmms',
   'purchasing',
+  'supplier_management',
+  'warehouse',
+  'sales_crm',
+  'logistics',
+  'accounting',
+  'finance',
+  'safety_ehs',
+  'environment',
+  'engineering',
+  'it_helpdesk',
+  'assets',
+  'document_control',
+  // SME add-on modules
+  'pos',
   'sales_docs',
   'ar_ap',
-  'rental',
+  'leave',
+  'kpi',
   'fleet',
+  'projects',
   'online_orders',
   'food_cost',
-  'kpi',
-  'assets',
-  'projects',
-  'manufacturing',
-  'logistics',
+  'rental',
   'school',
 ]);
 
@@ -109,6 +126,24 @@ const MODULE_PREFIX_MAP: Record<string, keyof typeof DEFAULT_PREFIX_CONFIG> = {
   assets: 'AST',
   manufacturing: 'PROD',
   logistics: 'SHIP',
+};
+
+const MODULE_CUSTOM_PREFIX: Record<string, string> = {
+  hr_management: 'EMP-2026',
+  production_planning: 'MPS-2026',
+  mrp_bom: 'BOM-2026',
+  quality_control: 'QC-2026',
+  quality_assurance: 'QA-2026',
+  cmms: 'CMMS-2026',
+  supplier_management: 'SUP-2026',
+  warehouse: 'WMS-2026',
+  sales_crm: 'CRM-2026',
+  finance: 'FIN-2026',
+  safety_ehs: 'EHS-2026',
+  environment: 'ENV-2026',
+  engineering: 'ECN-2026',
+  it_helpdesk: 'IT-2026',
+  document_control: 'DAR-2026',
 };
 
 async function buildWorkspacePayload(
@@ -1128,7 +1163,9 @@ export function createErpRouter() {
       }
 
       const prefixKey = MODULE_PREFIX_MAP[moduleKey];
-      const prefixStr = prefixKey ? prefixes[prefixKey] : moduleKey.toUpperCase().slice(0, 4);
+      const prefixStr = prefixKey
+        ? prefixes[prefixKey]
+        : MODULE_CUSTOM_PREFIX[moduleKey] || moduleKey.toUpperCase().slice(0, 4);
       const docNumber =
         String(req.body.docNumber || '').trim() ||
         `${prefixStr}-${Date.now().toString().slice(-6)}`;
@@ -1404,6 +1441,9 @@ export function createErpRouter() {
   router.get('/api/erp/export/xlsx', requireAuth, async (req: AuthRequest, res) => {
     try {
       const moduleKey = String(req.query.module || 'stock');
+      if (moduleKey !== 'stock' && !VALID_MODULE_KEYS.has(moduleKey)) {
+        return res.status(400).json({ error: 'รหัสโมดูล ERP ไม่ถูกต้อง' });
+      }
       const company = await ensureCompanyErpSeeded(
         req.dbUser!.uid,
         req.dbUser!.name,
@@ -1453,6 +1493,9 @@ export function createErpRouter() {
   router.get('/api/erp/export/csv', requireAuth, async (req: AuthRequest, res) => {
     try {
       const moduleKey = String(req.query.module || 'stock');
+      if (moduleKey !== 'stock' && !VALID_MODULE_KEYS.has(moduleKey)) {
+        return res.status(400).json({ error: 'รหัสโมดูล ERP ไม่ถูกต้อง' });
+      }
       const company = await ensureCompanyErpSeeded(
         req.dbUser!.uid,
         req.dbUser!.name,

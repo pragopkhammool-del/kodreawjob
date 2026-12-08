@@ -32,7 +32,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fetchJsonSafe } from '../lib/catalogClient';
-import { ERP_MODULES, ErpModuleMeta } from '../data/erpModulesConfig';
+import { ERP_MODULE_GROUPS, ERP_MODULES, ErpModuleMeta } from '../data/erpModulesConfig';
+import {
+  ExecutiveSuiteDirectory,
+  ModuleContextHeaderStrip,
+} from '../components/EnterpriseSuiteOverview';
 import {
   BarcodeSvg,
   ErpCompanyInfo,
@@ -151,12 +155,30 @@ const DEFAULT_PREFIXES = {
 };
 
 export function WebAppErpPage() {
-  const { dbUser, getIdToken, setAuthModalOpen, showToast, navigate, getQrUrl } = useApp();
+  const { route, dbUser, getIdToken, setAuthModalOpen, showToast, navigate, getQrUrl } = useApp();
 
-  const [activeModule, setActiveModule] = useState<string>('bi_dashboard');
+  const [activeModule, setActiveModule] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const mod = new URLSearchParams(window.location.search).get('module');
+      if (mod && ERP_MODULES.some((m) => m.key === mod)) return mod;
+    }
+    return 'bi_dashboard';
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarAddonsOpen, setSidebarAddonsOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isDemo, setIsDemo] = useState(true);
+
+  useEffect(() => {
+    const query = route.split('?')[1] || '';
+    const mod = new URLSearchParams(query).get('module');
+    if (mod && ERP_MODULES.some((m) => m.key === mod)) {
+      setActiveModule(mod);
+      if (ERP_MODULES.find((m) => m.key === mod)?.group === 'sme_addon') {
+        setSidebarAddonsOpen(true);
+      }
+    }
+  }, [route]);
 
   const [company, setCompany] = useState<ErpCompanyInfo | null>(null);
   const [inventory, setInventory] = useState<ErpStockProduct[]>([]);
@@ -1124,9 +1146,6 @@ export function WebAppErpPage() {
 
   const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    const token = await requireAuthAction();
-    if (!token) return;
-
     const payload: Record<string, any> = {};
     let calculatedAmount = Number(recordForm.amount || 0);
 
@@ -1134,7 +1153,7 @@ export function WebAppErpPage() {
       const base = Number(recordForm.baseSalary || 0);
       const allowance = Number(recordForm.allowance || 0);
       const ot = Number(recordForm.otPay || 0);
-      const sso = Math.min(750, Math.round(base * 0.05));
+      const sso = Math.min(875, Math.round(base * 0.05));
       const netPay = base + allowance + ot - sso;
       calculatedAmount = netPay;
       Object.assign(payload, { baseSalary: base, allowance, otPay: ot, sso, tax: 0, pvd: 0, netPay });
@@ -1145,6 +1164,64 @@ export function WebAppErpPage() {
       payload.planQty = Number(recordForm.amount || 0);
       payload.goodQty = Number(recordForm.qty || 0);
     }
+
+    // Instant interactive sandbox mode when browsing without signing in
+    if (isDemo || !dbUser) {
+      const title = recordForm.title.trim();
+      if (!title) {
+        showToast({ type: 'error', title: 'กรุณาระบุชื่อรายการ / หัวข้อเอกสาร' });
+        return;
+      }
+      if (editingRecord) {
+        setRecords((prev) =>
+          prev.map((r) =>
+            r.id === editingRecord.id
+              ? {
+                  ...r,
+                  title,
+                  partyName: recordForm.partyName || '-',
+                  categoryOrDept: recordForm.categoryOrDept || '-',
+                  status: recordForm.status || r.status,
+                  amount: calculatedAmount,
+                  qty: Number(recordForm.qty || 1),
+                  dateStr: recordForm.dateStr,
+                  dueDateStr: recordForm.dueDateStr || null,
+                  payloadJson: JSON.stringify(payload),
+                }
+              : r
+          )
+        );
+      } else {
+        const prefix = activeModule.toUpperCase().replace(/_/g, '').slice(0, 4);
+        const newRec: ErpRecordDoc = {
+          id: Date.now(),
+          moduleKey: activeModule,
+          docNumber: `${prefix}-DEMO-${String(Date.now()).slice(-4)}`,
+          title,
+          partyName: recordForm.partyName || '-',
+          categoryOrDept: recordForm.categoryOrDept || '-',
+          status: recordForm.status || currentModuleMeta.statusOptions[0] || 'active',
+          amount: calculatedAmount,
+          qty: Number(recordForm.qty || 1),
+          dateStr: recordForm.dateStr,
+          dueDateStr: recordForm.dueDateStr || null,
+          payloadJson: JSON.stringify(payload),
+          createdBy: 'โหมดทดลอง',
+        };
+        setRecords((prev) => [newRec, ...prev]);
+      }
+      setRecordModalOpen(false);
+      setEditingRecord(null);
+      showToast({
+        type: 'success',
+        title: editingRecord ? 'อัปเดตรายการ (โหมดทดลอง) แล้ว' : 'เพิ่มรายการใหม่ (โหมดทดลอง) แล้ว',
+        description: 'เข้าสู่ระบบ Gmail เพื่อบันทึกลงฐานข้อมูล Cloud SQL ของบริษัทแบบถาวร',
+      });
+      return;
+    }
+
+    const token = await requireAuthAction();
+    if (!token) return;
 
     const url = editingRecord
       ? `/api/erp/records/${activeModule}/${editingRecord.id}`
@@ -1184,6 +1261,17 @@ export function WebAppErpPage() {
   };
 
   const handleQuickStatus = async (rec: ErpRecordDoc, nextStatus: string) => {
+    if (isDemo || !dbUser) {
+      setRecords((prev) =>
+        prev.map((item) => (item.id === rec.id ? { ...item, status: nextStatus } : item))
+      );
+      showToast({
+        type: 'success',
+        title: `อัปเดต ${rec.docNumber} เป็น "${nextStatus}" (โหมดทดลอง)`,
+        description: 'เข้าสู่ระบบ Gmail เพื่อบันทึกสถานะจริงลง Cloud SQL',
+      });
+      return;
+    }
     const token = await requireAuthAction();
     if (!token) return;
     const res = await fetch(`/api/erp/records/${rec.moduleKey}/${rec.id}`, {
@@ -1204,6 +1292,14 @@ export function WebAppErpPage() {
   };
 
   const handleDeleteRecord = async (rec: ErpRecordDoc) => {
+    if (isDemo || !dbUser) {
+      setRecords((prev) => prev.filter((item) => item.id !== rec.id));
+      showToast({
+        type: 'info',
+        title: `ลบรายการ ${rec.docNumber} แล้ว (โหมดทดลอง)`,
+      });
+      return;
+    }
     const token = await requireAuthAction();
     if (!token) return;
     const res = await fetch(`/api/erp/records/${rec.moduleKey}/${rec.id}`, {
@@ -1216,8 +1312,48 @@ export function WebAppErpPage() {
     }
   };
 
-  // Protected Export / Backup
+  // Protected Export / Backup (with instant UTF-8 BOM CSV in demo mode)
   const handleExport = async (type: 'xlsx' | 'csv' | 'backup') => {
+    if (type === 'csv' && (isDemo || !dbUser)) {
+      const esc = (v: unknown) => {
+        let s = String(v ?? '');
+        if (/^[=+\-@]/.test(s)) s = `'${s}`;
+        return `"${s.replace(/"/g, '""')}"`;
+      };
+      let csv = '\uFEFF';
+      if (activeModule === 'stock') {
+        csv += ['SKU', 'Barcode', 'Name', 'Category', 'Unit', 'Warehouse', 'Cost', 'SellPrice', 'StockQty', 'ReorderPoint']
+          .map(esc)
+          .join(',') + '\n';
+        for (const p of inventory) {
+          csv += [p.sku, p.barcode, p.name, p.category, p.unit, p.warehouse, p.costPrice, p.sellPrice, p.stockQty, p.reorderPoint]
+            .map(esc)
+            .join(',') + '\n';
+        }
+      } else {
+        const modRows = records.filter((r) => r.moduleKey === activeModule);
+        csv += ['DocNumber', 'Title', currentModuleMeta.partyLabel, currentModuleMeta.categoryLabel, 'Status', currentModuleMeta.qtyLabel, currentModuleMeta.amountLabel, 'Date']
+          .map(esc)
+          .join(',') + '\n';
+        for (const r of modRows) {
+          csv += [r.docNumber, r.title, r.partyName, r.categoryOrDept, r.status, r.qty, r.amount, r.dateStr]
+            .map(esc)
+            .join(',') + '\n';
+        }
+      }
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = `erp-${activeModule}-demo.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+      showToast({ type: 'success', title: `ส่งออก erp-${activeModule}-demo.csv สำเร็จ` });
+      return;
+    }
+
     const token = await requireAuthAction();
     if (!token) return;
     const url =
@@ -1277,18 +1413,13 @@ export function WebAppErpPage() {
   };
 
   const renderSidebarList = () => {
-    const groups: Array<{ id: ErpModuleMeta['group']; label: string }> = [
-      { id: 'overview', label: 'Executive & BI' },
-      { id: 'core', label: 'คลังสินค้า · POS · บัญชี · การค้า' },
-      { id: 'hr', label: 'บุคลากร & เงินเดือน (HR)' },
-      { id: 'operations', label: 'โรงงาน · ขนส่ง · อุตสาหกรรม' },
-      { id: 'admin', label: 'ตั้งค่าองค์กร SaaS & SQL' },
-    ];
+    const coreGroups = ERP_MODULE_GROUPS.filter((g) => g.id !== 'sme_addon');
+    const addonModules = ERP_MODULES.filter((m) => m.group === 'sme_addon');
     return (
-      <div className="space-y-5">
-        {groups.map((grp) => (
+      <div className="space-y-4">
+        {coreGroups.map((grp) => (
           <div key={grp.id}>
-            <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 mb-1.5">
+            <p className="px-2.5 text-[11px] font-semibold text-stone-500 dark:text-stone-400 mb-1">
               {grp.label}
             </p>
             <div className="space-y-0.5">
@@ -1298,21 +1429,78 @@ export function WebAppErpPage() {
                   <button
                     key={m.key}
                     type="button"
+                    title={`${m.numberLabel} ${m.enName} — ${m.thSubtitle}`}
                     onClick={() => {
                       setActiveModule(m.key);
                       setSidebarOpen(false);
                     }}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-2.5 transition-colors ${
+                    className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2 transition-colors ${
                       active
-                        ? 'bg-orange-500 text-white font-semibold shadow-sm'
+                        ? 'bg-orange-500 text-white font-semibold'
                         : 'text-stone-700 dark:text-stone-300 hover:bg-orange-100/70 dark:hover:bg-[#2A201B]'
                     }`}
                   >
                     <span
-                      className={`font-mono text-[11px] px-1.5 py-0.5 rounded ${
+                      className={`font-mono text-[10px] font-bold w-6 text-center py-0.5 rounded shrink-0 tabular-nums ${
                         active
                           ? 'bg-white/20 text-white'
                           : 'bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300'
+                      }`}
+                    >
+                      {m.numberLabel}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate leading-tight">{m.enName}</span>
+                      <span
+                        className={`block text-[10px] truncate leading-tight mt-0.5 ${
+                          active ? 'text-orange-100' : 'text-stone-500 dark:text-stone-400'
+                        }`}
+                      >
+                        {m.thSubtitle}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+
+        {/* Collapsible SME Add-ons (A1-A11) */}
+        <div className="pt-2 border-t border-orange-100 dark:border-orange-900/40">
+          <button
+            type="button"
+            onClick={() => setSidebarAddonsOpen((v) => !v)}
+            className="w-full px-2.5 py-1.5 text-left text-[11px] font-semibold text-stone-500 dark:text-stone-400 hover:text-orange-600 flex items-center justify-between"
+          >
+            <span>ระบบเสริม SME (11)</span>
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${sidebarAddonsOpen ? 'rotate-90' : ''}`}
+            />
+          </button>
+          {sidebarAddonsOpen && (
+            <div className="space-y-0.5 mt-1">
+              {addonModules.map((m) => {
+                const active = activeModule === m.key;
+                return (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveModule(m.key);
+                      setSidebarOpen(false);
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2 transition-colors ${
+                      active
+                        ? 'bg-orange-500 text-white font-semibold'
+                        : 'text-stone-600 dark:text-stone-300 hover:bg-orange-100/70 dark:hover:bg-[#2A201B]'
+                    }`}
+                  >
+                    <span
+                      className={`font-mono text-[10px] font-bold w-6 text-center py-0.5 rounded shrink-0 ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-stone-100 dark:bg-[#2A201B] text-stone-600 dark:text-stone-300'
                       }`}
                     >
                       {m.numberLabel}
@@ -1322,22 +1510,22 @@ export function WebAppErpPage() {
                 );
               })}
             </div>
-          </div>
-        ))}
+          )}
+        </div>
       </div>
     );
   };
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-[#FFF7ED] dark:bg-[#14100E]">
-      {/* Top SaaS AdminLTE-style Workspace Bar */}
-      <div className="border-b border-orange-200/80 dark:border-orange-900/40 bg-white/95 dark:bg-[#1F1815]/95 backdrop-blur-sm sticky top-14 sm:top-16 z-30">
+      {/* Top SaaS Workspace Bar (non-sticky on mobile to preserve viewport) */}
+      <div className="border-b border-orange-200/80 dark:border-orange-900/40 bg-white/95 dark:bg-[#1F1815]/95 backdrop-blur-sm relative lg:sticky lg:top-16 z-30">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              aria-label="เปิดเมนู 20 ระบบ ERP"
+              aria-label="เปิดเมนู 25 ระบบ ERP"
               className="lg:hidden p-2 rounded-xl bg-orange-50 dark:bg-[#2A201B] text-orange-600"
             >
               <Menu className="w-5 h-5" />
@@ -1353,14 +1541,14 @@ export function WebAppErpPage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="font-display font-bold text-sm sm:text-base text-[#1E1B18] dark:text-orange-50 truncate">
-                  {company?.companyName || 'Kodraewjob All-in-One Business ERP'}
+                  {company?.companyName || 'Kodraewjob Enterprise ERP 25 Modules'}
                 </h1>
                 <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400 shrink-0">
-                  {isDemo ? 'โหมดตัวอย่าง 20 ระบบ' : 'SaaS Workspace'}
+                  {isDemo ? 'โหมดทดลอง 25 ระบบ' : 'SaaS Workspace'}
                 </span>
               </div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                20 ระบบบริหารธุรกิจครบวงจร · Tax ID: {company?.taxId || '-'} · VAT{' '}
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate tabular-nums">
+                โปรเจค ERP ครบวงจร 25 โมดูล (01–25) · Tax ID: {company?.taxId || '-'} · VAT{' '}
                 {company?.vatRate ?? 7}%
               </p>
             </div>
@@ -1463,7 +1651,7 @@ export function WebAppErpPage() {
           <div className="fixed inset-0 z-50 lg:hidden bg-black/60 backdrop-blur-sm flex">
             <div className="w-80 max-w-full bg-white dark:bg-[#1F1815] h-full p-5 overflow-y-auto">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-orange-200/70 dark:border-orange-900/40">
-                <span className="font-display font-bold text-base">20 ระบบ SaaS ERP</span>
+                <span className="font-display font-bold text-base">ERP ครบวงจร 25 ระบบ</span>
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(false)}
@@ -1650,10 +1838,12 @@ export function WebAppErpPage() {
                   onClick={() => setActiveModule('bi_dashboard')}
                   className="hover:text-orange-600"
                 >
-                  Web App ERP (20 ระบบ)
+                  Web App ERP (25 ระบบ)
                 </button>
                 <ChevronRight className="w-3.5 h-3.5" />
-                <span className="text-orange-600 font-semibold">{currentModuleMeta.shortTitle}</span>
+                <span className="text-orange-600 font-semibold">
+                  {currentModuleMeta.numberLabel} · {currentModuleMeta.enName}
+                </span>
               </div>
               <h2 className="font-display font-bold text-xl sm:text-2xl text-[#1E1B18] dark:text-orange-50">
                 {currentModuleMeta.title}
@@ -1835,30 +2025,19 @@ export function WebAppErpPage() {
                 </div>
               </div>
 
-              {/* 20 Systems Quick Directory */}
-              <div className="rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 p-6 soft-card">
-                <h3 className="font-display font-bold text-base mb-4 flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-orange-500" />
-                  เข้าถึงทุกโมดูลในชุด 20 ระบบธุรกิจ SaaS ERP
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {ERP_MODULES.filter((m) => m.key !== 'bi_dashboard').map((m) => (
-                    <button
-                      key={m.key}
-                      type="button"
-                      onClick={() => setActiveModule(m.key)}
-                      className="text-left p-3.5 rounded-xl border border-orange-200/80 dark:border-orange-900/40 hover:border-orange-500 hover:bg-orange-50/70 dark:hover:bg-[#2A201B] transition-all"
-                    >
-                      <span className="font-mono text-[11px] font-bold text-orange-600">
-                        ระบบ #{m.numberLabel}
-                      </span>
-                      <p className="font-display font-bold text-xs sm:text-sm mt-1 truncate">
-                        {m.shortTitle}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {/* 25-Module Comprehensive Enterprise Directory & 5 Value Chains */}
+              <ExecutiveSuiteDirectory
+                records={records}
+                inventoryCount={inventory.length}
+                teamCount={team.length}
+                auditCount={auditLogs.length}
+                onSelectModule={(key) => {
+                  setActiveModule(key);
+                  if (ERP_MODULES.find((m) => m.key === key)?.group === 'sme_addon') {
+                    setSidebarAddonsOpen(true);
+                  }
+                }}
+              />
             </div>
           ) : activeModule === 'company_settings' ? (
             /* ==================== 20: COMPANY REGISTRATION, LOGO & ADMIN ==================== */
@@ -2735,8 +2914,21 @@ export function WebAppErpPage() {
               </div>
             </div>
           ) : (
-            /* ==================== 03-19: UNIFIED INTERACTIVE MODULE TABLE + CRUD ==================== */
+            /* ==================== 02-24 & A2-A11: UNIFIED INTERACTIVE MODULE TABLE + CRUD ==================== */
             <div className="space-y-5">
+              {/* Contextual 4-Column KPI Strip & Upstream/Downstream Workflow Links */}
+              <ModuleContextHeaderStrip
+                meta={currentModuleMeta}
+                moduleRecords={records.filter((r) => r.moduleKey === activeModule)}
+                onSelectModule={(key) => {
+                  setActiveModule(key);
+                  if (ERP_MODULES.find((m) => m.key === key)?.group === 'sme_addon') {
+                    setSidebarAddonsOpen(true);
+                  }
+                }}
+                onNavigateExternal={(path) => navigate(path)}
+              />
+
               {/* Filter & Action Toolbar */}
               <div className="rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 p-4 sm:p-5 soft-card flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5 flex-1">
@@ -2854,7 +3046,15 @@ export function WebAppErpPage() {
                             {rec.amount.toLocaleString('th-TH', { minimumFractionDigits: 0 })}
                           </td>
                           <td className="py-3 pr-3">
-                            <span className="text-xs font-semibold text-orange-700 dark:text-orange-300">
+                            <span
+                              className={`text-xs font-semibold ${
+                                currentModuleMeta.doneStatuses?.includes(rec.status)
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : currentModuleMeta.alertStatuses?.includes(rec.status)
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-orange-700 dark:text-orange-300'
+                              }`}
+                            >
                               {rec.status}
                             </span>
                           </td>
@@ -2888,6 +3088,78 @@ export function WebAppErpPage() {
                                   อนุมัติ
                                 </button>
                               )}
+                            {activeModule === 'quality_control' && rec.status !== 'Pass' && rec.status !== 'Released' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Pass')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                ผ่าน QC
+                              </button>
+                            )}
+                            {activeModule === 'quality_assurance' && rec.status !== 'Verified & Closed' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Verified & Closed')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                ปิด CAPA
+                              </button>
+                            )}
+                            {activeModule === 'cmms' && rec.status !== 'Completed' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Completed')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                ปิดงานซ่อม
+                              </button>
+                            )}
+                            {activeModule === 'document_control' && rec.status !== 'Effective / Controlled' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Effective / Controlled')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                ประกาศใช้
+                              </button>
+                            )}
+                            {activeModule === 'it_helpdesk' && rec.status !== 'Resolved' && rec.status !== 'Closed' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Resolved')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                ปิด Ticket
+                              </button>
+                            )}
+                            {activeModule === 'mrp_bom' && rec.status === 'Shortage' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'PR Pending')}
+                                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
+                              >
+                                ขอซื้อ PR
+                              </button>
+                            )}
+                            {activeModule === 'finance' && rec.status === 'Pending CFO' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Approved')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                อนุมัติจ่าย
+                              </button>
+                            )}
+                            {activeModule === 'safety_ehs' && rec.status !== 'Closed / Safe' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatus(rec, 'Closed / Safe')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                              >
+                                ปิดเคสปลอดภัย
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>

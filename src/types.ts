@@ -44,6 +44,8 @@ export interface CartItem {
   quantity: number;
 }
 
+export type DownloadItemStatus = 'ready' | 'pending_payment' | 'expired' | 'cancelled';
+
 export interface OrderItemDTO {
   id: number;
   productId: number;
@@ -52,8 +54,14 @@ export interface OrderItemDTO {
   tokenExpiresAt: string;
   productTitle: string;
   productSlug: string;
+  categoryName?: string;
   previewImage?: string;
   fileSize?: string;
+  downloadCount?: number;
+  lastDownloadedAt?: string | null;
+  downloadStatus?: DownloadItemStatus;
+  remainingSeconds?: number;
+  isCurrentToken?: boolean;
 }
 
 export interface OrderDTO {
@@ -71,6 +79,34 @@ export interface OrderDTO {
   paidAt?: string | null;
   createdAt: string;
   items?: OrderItemDTO[];
+}
+
+export interface DownloadActivityLogDTO {
+  id: number;
+  orderItemId: number;
+  productTitle: string;
+  downloadedAt: string;
+}
+
+export interface DownloadStatusLookupDTO {
+  lookupToken: string;
+  isOwner: boolean;
+  requiresLoginToDownload: boolean;
+  order: {
+    orderNumber: string;
+    customerName: string;
+    maskedEmail: string;
+    totalAmount: number;
+    discountAmount: number;
+    status: 'pending' | 'paid' | 'failed' | 'refunded';
+    paymentMethod: string;
+    paidAt: string | null;
+    createdAt: string;
+  };
+  currentItem: OrderItemDTO;
+  items: OrderItemDTO[];
+  totalDownloadsInOrder: number;
+  recentLogs: DownloadActivityLogDTO[];
 }
 
 export interface DbUser {

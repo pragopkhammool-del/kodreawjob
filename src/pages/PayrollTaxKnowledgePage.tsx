@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -20,12 +20,14 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  TableProperties,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { resolveApiUrl } from '../lib/catalogClient';
 import { CompactLikeButton, SocialShareLikeBar } from '../components/SocialShareLikeBar';
 import { ExpatGrossUpCalculator } from '../components/ExpatGrossUpCalculator';
+import { WithholdingTaxSummaryTable } from '../components/WithholdingTaxSummaryTable';
 import {
   ALLOWANCE_TABLE,
   calculateProgressiveTax,
@@ -139,15 +141,39 @@ function ResilientPhoto({
 }
 
 export function PayrollTaxKnowledgePage() {
-  const { navigate, showToast, trackLinkClick } = useApp();
+  const { route, navigate, showToast, trackLinkClick } = useApp();
 
   // ===== Simulator Mode & State =====
-  const [simulatorMode, setSimulatorMode] = useState<'thai-payroll' | 'expat-grossup'>(() => {
-    if (typeof window !== 'undefined' && window.location.search.includes('mode=expat')) {
-      return 'expat-grossup';
+  const resolveInitialMode = (currentRoute: string): 'summary-table' | 'thai-payroll' | 'expat-grossup' => {
+    const query = currentRoute.split('?')[1] || '';
+    if (query.includes('mode=expat')) return 'expat-grossup';
+    if (query.includes('mode=thai')) return 'thai-payroll';
+    return 'summary-table';
+  };
+
+  const [simulatorMode, setSimulatorMode] = useState<'summary-table' | 'thai-payroll' | 'expat-grossup'>(() => {
+    if (typeof window !== 'undefined') {
+      return resolveInitialMode(`${window.location.pathname}${window.location.search}`);
     }
-    return 'thai-payroll';
+    return 'summary-table';
   });
+
+  useEffect(() => {
+    const query = route.split('?')[1] || '';
+    const pathname = route.split('?')[0] || '';
+    if (query.includes('mode=expat')) {
+      setSimulatorMode('expat-grossup');
+    } else if (query.includes('mode=thai')) {
+      setSimulatorMode('thai-payroll');
+    } else if (
+      pathname === '/wht-calculator' ||
+      pathname === '/withholding-tax' ||
+      query.includes('mode=summary') ||
+      query.includes('mode=table')
+    ) {
+      setSimulatorMode('summary-table');
+    }
+  }, [route]);
   const [salary, setSalary] = useState<number>(35000);
   const [otAmount, setOtAmount] = useState<number>(0);
   const [bonusAmount, setBonusAmount] = useState<number>(0);
@@ -495,13 +521,24 @@ export function PayrollTaxKnowledgePage() {
               <button
                 type="button"
                 onClick={() => {
-                  setSimulatorMode('expat-grossup');
+                  setSimulatorMode('summary-table');
                   scrollToSection('tax-simulator');
                 }}
                 className="px-5 py-3 rounded-xl bg-[#1E1B18] dark:bg-emerald-600 hover:bg-orange-600 dark:hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
-                <Globe2 className="w-4 h-4 text-amber-300 dark:text-white" />
-                คำนวณภาษีต่างชาติ (รับเต็ม)
+                <TableProperties className="w-4 h-4 text-amber-300 dark:text-white" />
+                ตารางคำนวณภาษีรวม (ไทย + ต่างชาติ)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimulatorMode('expat-grossup');
+                  scrollToSection('tax-simulator');
+                }}
+                className="px-5 py-3 rounded-xl bg-stone-100 dark:bg-[#2A201B] hover:bg-orange-100 dark:hover:bg-orange-950/60 text-[#1E1B18] dark:text-orange-100 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Globe2 className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                Gross-Up ต่างชาติ
               </button>
               <button
                 type="button"
@@ -512,7 +549,7 @@ export function PayrollTaxKnowledgePage() {
                 className="px-5 py-3 rounded-xl bg-stone-100 dark:bg-[#2A201B] hover:bg-orange-100 dark:hover:bg-orange-950/60 text-[#1E1B18] dark:text-orange-100 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
                 <Calculator className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                คำนวณเงินเดือนทั่วไป
+                คำนวณรายบุคคล
               </button>
               <button
                 type="button"
@@ -605,14 +642,18 @@ export function PayrollTaxKnowledgePage() {
               01. เครื่องมือจำลองการคำนวณแบบเรียลไทม์
             </p>
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#1E1B18] dark:text-orange-50 [text-wrap:balance]">
-              {simulatorMode === 'expat-grossup'
-                ? 'คำนวณภาษีที่ออกให้ชาวต่างชาติ (รับเต็มจำนวน / Gross-Up)'
-                : 'คำนวณภาษีหัก ณ ที่จ่ายเงินเดือน, โบนัส & ตรวจเพดาน ม.76'}
+              {simulatorMode === 'summary-table'
+                ? 'ตารางคำนวณภาษีหัก ณ ที่จ่าย (WHT) พนักงานไทยและชาวต่างชาติ'
+                : simulatorMode === 'expat-grossup'
+                  ? 'คำนวณภาษีที่ออกให้ชาวต่างชาติ (รับเต็มจำนวน / Gross-Up)'
+                  : 'คำนวณภาษีหัก ณ ที่จ่ายเงินเดือน, โบนัส & ตรวจเพดาน ม.76'}
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-300">
-              {simulatorMode === 'expat-grossup'
-                ? 'รองรับทั้งพนักงานต่างชาติทำงานในไทย (ภ.ง.ด.1 ขั้นบันได 0–35% & LTR 17%) และจ่ายค่าบริการ/ที่ปรึกษาต่างประเทศ (ภ.ง.ด.54 & ภ.พ.36) แปลงสกุลเงินได้ทันที'
-                : 'เลื่อนแถบหรือพิมพ์ตัวเลขเพื่อดูผลลัพธ์ภาษีทั้งปี ขั้นบันไดภาษีแต่ละช่วง และตรวจความถูกต้องตามกฎหมายแรงงานทันที'}
+              {simulatorMode === 'summary-table'
+                ? 'เพิ่ม แก้ไข หรือเปรียบเทียบพนักงานหลายคนพร้อมกัน ทั้ง ภ.ง.ด.1 (ไทย / ต่างชาติ / Gross-Up / LTR 17%) และ ภ.ง.ด.54 + ภ.พ.36 แสดงภาษีที่ต้องหัก รายได้สุทธิ ต้นทุนบริษัท และส่งออกเป็น Excel (.xlsx) พร้อมสูตรจริง'
+                : simulatorMode === 'expat-grossup'
+                  ? 'รองรับทั้งพนักงานต่างชาติทำงานในไทย (ภ.ง.ด.1 ขั้นบันได 0–35% & LTR 17%) และจ่ายค่าบริการ/ที่ปรึกษาต่างประเทศ (ภ.ง.ด.54 & ภ.พ.36) แปลงสกุลเงินได้ทันที'
+                  : 'เลื่อนแถบหรือพิมพ์ตัวเลขเพื่อดูผลลัพธ์ภาษีทั้งปี ขั้นบันไดภาษีแต่ละช่วง และตรวจความถูกต้องตามกฎหมายแรงงานทันที'}
             </p>
           </div>
 
@@ -639,8 +680,20 @@ export function PayrollTaxKnowledgePage() {
           )}
         </div>
 
-        {/* Mode Switcher Tabs: Standard Payroll vs Expat Full-Net Gross-Up */}
+        {/* Mode Switcher Tabs: Multi-Person Summary Table vs Individual Thai vs Expat Full-Net Gross-Up */}
         <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 soft-card">
+          <button
+            type="button"
+            onClick={() => setSimulatorMode('summary-table')}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+              simulatorMode === 'summary-table'
+                ? 'bg-orange-500 text-white shadow-sm'
+                : 'text-stone-700 dark:text-stone-300 hover:bg-orange-50 dark:hover:bg-[#2A201B]'
+            }`}
+          >
+            <TableProperties className="w-4 h-4" />
+            ตารางสรุปภาษีรวม (ไทย + ต่างชาติ)
+          </button>
           <button
             type="button"
             onClick={() => setSimulatorMode('thai-payroll')}
@@ -651,7 +704,7 @@ export function PayrollTaxKnowledgePage() {
             }`}
           >
             <Calculator className="w-4 h-4" />
-            พนักงานทั่วไป (หักภาษีจากเงินเดือน)
+            พนักงานทั่วไป (รายบุคคล · ม.76)
           </button>
           <button
             type="button"
@@ -663,11 +716,13 @@ export function PayrollTaxKnowledgePage() {
             }`}
           >
             <Globe2 className="w-4 h-4" />
-            ชาวต่างชาติรับเต็มจำนวน (บริษัทออกภาษีให้ · Gross-Up)
+            ชาวต่างชาติรับเต็ม (รายบุคคล · Gross-Up)
           </button>
         </div>
 
-        {simulatorMode === 'expat-grossup' ? (
+        {simulatorMode === 'summary-table' ? (
+          <WithholdingTaxSummaryTable />
+        ) : simulatorMode === 'expat-grossup' ? (
           <ExpatGrossUpCalculator />
         ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

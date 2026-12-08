@@ -57,7 +57,9 @@ function MainRouter() {
   if (
     pathname === '/payroll-tax-hub' ||
     pathname === '/tax-knowledge' ||
-    pathname === '/payroll-tax'
+    pathname === '/payroll-tax' ||
+    pathname === '/wht-calculator' ||
+    pathname === '/withholding-tax'
   ) {
     return <PayrollTaxKnowledgePage />;
   }
@@ -122,7 +124,13 @@ function MainRouter() {
     return <DashboardPage />;
   }
   if (pathname.startsWith('/download/')) {
-    const token = pathname.replace('/download/', '');
+    const rawToken = pathname.replace('/download/', '').replace(/\/+$/, '');
+    let token = rawToken;
+    try {
+      token = decodeURIComponent(rawToken);
+    } catch {
+      token = rawToken;
+    }
     return <DashboardPage lookupToken={token} />;
   }
   if (pathname.startsWith('/admin')) {

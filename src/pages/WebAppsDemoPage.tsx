@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CompactLikeButton, FacebookIcon, LineIcon } from '../components/SocialShareLikeBar';
+import { WebAppDemoEnterpriseSection } from '../components/EnterpriseSuiteOverview';
 
 type DemoAppId =
   | 'stock'
@@ -580,7 +581,7 @@ export function WebAppsDemoPage() {
               className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Building2 className="w-4 h-4" />
-              เปิดระบบ SaaS ERP 20 ระบบเต็มรูปแบบ
+              เปิดโปรเจค ERP ครบวงจร 25 ระบบ (01–25)
             </button>
           </div>
         </div>
@@ -1957,11 +1958,16 @@ export function WebAppsDemoPage() {
             onClick={() => navigate('/webapp')}
             className="text-orange-600 dark:text-orange-400 font-bold hover:underline inline-flex items-center gap-1 whitespace-nowrap"
           >
-            เปิดทดลองใช้งานระบบ SaaS ERP 20 ระบบเต็มรูปแบบ
+            เปิดทดลองใช้งานโปรเจค ERP ครบวงจร 25 ระบบ (01–25)
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </section>
+
+      {/* Comprehensive 25-Module Enterprise ERP Project Suite (4-Column Grid) */}
+      <WebAppDemoEnterpriseSection
+        onOpenModule={(moduleKey) => navigate(`/webapp?module=${encodeURIComponent(moduleKey)}`)}
+      />
     </div>
   );
 }

@@ -80,7 +80,10 @@ export function ErpDocumentModal({
       ? 'payslip'
       : record.moduleKey === 'pos'
         ? 'thermal80'
-        : record.moduleKey === 'assets' || record.moduleKey === 'manufacturing'
+        : record.moduleKey === 'assets' ||
+            record.moduleKey === 'manufacturing' ||
+            record.moduleKey === 'cmms' ||
+            record.moduleKey === 'warehouse'
           ? 'qr_tag'
           : 'a4');
 
@@ -117,11 +120,27 @@ export function ErpDocumentModal({
 
   const docTypeHeading = () => {
     if (record.moduleKey === 'hr_payroll') return 'ใบแจ้งเงินเดือน / PAYSLIP (ต้นฉบับ)';
+    if (record.moduleKey === 'hr_management') return 'บันทึกข้อมูลบุคลากร / HR EMPLOYEE RECORD';
     if (record.moduleKey === 'purchasing') return 'ใบสั่งซื้อสินค้า / PURCHASE ORDER';
+    if (record.moduleKey === 'supplier_management') return 'ใบประเมินผู้จำหน่าย / SUPPLIER EVALUATION (AVL)';
     if (record.moduleKey === 'pos') return 'ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ';
     if (record.moduleKey === 'rental') return 'ใบแจ้งหนี้ค่าเช่า / RENTAL INVOICE';
     if (record.moduleKey === 'assets') return 'ป้ายรหัสทรัพย์สิน / ASSET TRACEABILITY TAG';
     if (record.moduleKey === 'manufacturing') return 'ใบกำกับล็อตผลิต & QR TRACEABILITY';
+    if (record.moduleKey === 'production_planning') return 'ตารางแผนการผลิตหลัก / MASTER PRODUCTION SCHEDULE';
+    if (record.moduleKey === 'mrp_bom') return 'ใบวางแผนวัตถุดิบ & สูตรผลิต / MRP & BOM SHEET';
+    if (record.moduleKey === 'quality_control') return 'ใบรายงานตรวจสอบคุณภาพ / QC INSPECTION REPORT';
+    if (record.moduleKey === 'quality_assurance') return 'ใบแจ้งแก้ไขและป้องกัน / QA CAPA & AUDIT REPORT';
+    if (record.moduleKey === 'cmms') return 'ใบแจ้งซ่อมบำรุงเครื่องจักร / CMMS WORK ORDER';
+    if (record.moduleKey === 'warehouse') return 'ป้ายจัดเก็บคลังสินค้า / WMS LOCATION & GRN TAG';
+    if (record.moduleKey === 'sales_crm') return 'ใบสรุปข้อเสนอขาย / CRM QUOTATION & DEAL SHEET';
+    if (record.moduleKey === 'logistics') return 'ใบกำกับการขนส่งสินค้า / DELIVERY & POD NOTE';
+    if (record.moduleKey === 'finance') return 'ใบสรุปงบประมาณและกระแสเงินสด / FINANCE VOUCHER';
+    if (record.moduleKey === 'safety_ehs') return 'บันทึกความปลอดภัย / SAFETY & WORK PERMIT';
+    if (record.moduleKey === 'environment') return 'รายงานสิ่งแวดล้อม / ISO 14001 ENV RECORD';
+    if (record.moduleKey === 'engineering') return 'ใบคำขอเปลี่ยนแปลงแบบ / ENGINEERING ECN SHEET';
+    if (record.moduleKey === 'it_helpdesk') return 'ใบแจ้งงานบริการไอที / IT HELPDESK TICKET';
+    if (record.moduleKey === 'document_control') return 'ใบคำขอดำเนินการเอกสาร / ISO DOCUMENT CONTROL (DAR)';
     if (payload.docType === 'Quotation') return 'ใบเสนอราคา / QUOTATION';
     if (payload.docType === 'Receipt') return 'ใบเสร็จรับเงิน / RECEIPT';
     if (payload.docType === 'Sales Order') return 'ใบสั่งขาย / SALES ORDER';

@@ -48,6 +48,10 @@ import {
 } from './src/services/payrollTaxExcelGenerator.ts';
 import { generateArticleFileBuffer } from './src/services/ewfExcelGenerator.ts';
 import {
+  generateWhtSummaryWorkbook,
+  WhtSummaryExportRow,
+} from './src/services/whtSummaryExcelGenerator.ts';
+import {
   chatMarketplaceAssistant,
   generateProductDescriptionAI,
   solveTechnicalProblem,
@@ -925,38 +929,277 @@ async function startServer() {
     }
   });
 
-  // Lookup order by number (for receipt/download page)
+  const maskEmail = (email: string): string => {
+    const clean = String(email || '').trim();
+    const at = clean.indexOf('@');
+    if (at <= 1) return '***';
+    const local = clean.slice(0, at);
+    const domain = clean.slice(at + 1);
+    return `${local[0]}${'*'.repeat(Math.min(4, Math.max(2, local.length - 1)))}@${domain}`;
+  };
+
+  const computeDownloadStatus = (
+    orderStatus: string,
+    tokenExpiresAt: Date | string
+  ): { downloadStatus: 'ready' | 'pending_payment' | 'expired' | 'cancelled'; remainingSeconds: number } => {
+    if (orderStatus === 'failed' || orderStatus === 'refunded') {
+      return { downloadStatus: 'cancelled', remainingSeconds: 0 };
+    }
+    if (orderStatus !== 'paid') {
+      return { downloadStatus: 'pending_payment', remainingSeconds: 0 };
+    }
+    const expiresMs = new Date(tokenExpiresAt).getTime();
+    const diffSec = Math.floor((expiresMs - Date.now()) / 1000);
+    if (diffSec <= 0) {
+      return { downloadStatus: 'expired', remainingSeconds: 0 };
+    }
+    return { downloadStatus: 'ready', remainingSeconds: diffSec };
+  };
+
+  const fetchOrderItemsWithDownloadStats = async (
+    orderId: number,
+    orderStatus: string,
+    highlightToken?: string
+  ) => {
+    const rawItems = await db
+      .select({
+        id: orderItems.id,
+        productId: orderItems.productId,
+        price: orderItems.price,
+        downloadToken: orderItems.downloadToken,
+        tokenExpiresAt: orderItems.tokenExpiresAt,
+        productTitle: products.title,
+        productSlug: products.slug,
+        categoryName: categories.name,
+        previewImage: products.previewImage,
+        fileSize: products.fileSize,
+      })
+      .from(orderItems)
+      .innerJoin(products, eq(orderItems.productId, products.id))
+      .innerJoin(categories, eq(products.categoryId, categories.id))
+      .where(eq(orderItems.orderId, orderId));
+
+    const itemIds = rawItems.map((it) => it.id);
+    const logs =
+      itemIds.length > 0
+        ? await db
+            .select({
+              id: downloadLogs.id,
+              orderItemId: downloadLogs.orderItemId,
+              downloadedAt: downloadLogs.downloadedAt,
+            })
+            .from(downloadLogs)
+            .where(inArray(downloadLogs.orderItemId, itemIds))
+            .orderBy(desc(downloadLogs.downloadedAt))
+        : [];
+
+    const statsMap = new Map<number, { count: number; lastAt: string | null }>();
+    for (const lg of logs) {
+      if (lg.orderItemId == null) continue;
+      const existing = statsMap.get(lg.orderItemId);
+      const iso = new Date(lg.downloadedAt).toISOString();
+      if (!existing) {
+        statsMap.set(lg.orderItemId, { count: 1, lastAt: iso });
+      } else {
+        existing.count += 1;
+      }
+    }
+
+    const titleByItemId = new Map(rawItems.map((it) => [it.id, it.productTitle]));
+    const enrichedItems = rawItems.map((it) => {
+      const stat = statsMap.get(it.id) || { count: 0, lastAt: null };
+      const { downloadStatus, remainingSeconds } = computeDownloadStatus(
+        orderStatus,
+        it.tokenExpiresAt
+      );
+      return {
+        ...it,
+        tokenExpiresAt: new Date(it.tokenExpiresAt).toISOString(),
+        downloadCount: stat.count,
+        lastDownloadedAt: stat.lastAt,
+        downloadStatus,
+        remainingSeconds,
+        isCurrentToken: highlightToken ? it.downloadToken === highlightToken : false,
+      };
+    });
+
+    const recentLogs = logs.slice(0, 20).map((lg) => ({
+      id: lg.id,
+      orderItemId: lg.orderItemId ?? 0,
+      productTitle: titleByItemId.get(lg.orderItemId ?? 0) || 'ไฟล์เทมเพลต',
+      downloadedAt: new Date(lg.downloadedAt).toISOString(),
+    }));
+
+    return { items: enrichedItems, recentLogs, totalDownloadsInOrder: logs.length };
+  };
+
+  // Lookup order by number (for receipt/download tracking page - PII masked)
   app.get('/api/orders/lookup/:orderNumber', async (req, res) => {
     try {
+      const orderNum = String(req.params.orderNumber || '').trim();
+      if (!/^[a-zA-Z0-9_-]{3,80}$/.test(orderNum)) {
+        return res.status(400).json({ error: 'รูปแบบเลขที่คำสั่งซื้อไม่ถูกต้อง' });
+      }
+
       const found = await db
         .select()
         .from(orders)
-        .where(eq(orders.orderNumber, req.params.orderNumber))
+        .where(eq(orders.orderNumber, orderNum))
         .limit(1);
 
       if (found.length === 0) {
         return res.status(404).json({ error: 'ไม่พบเลขที่คำสั่งซื้อนี้' });
       }
 
-      const items = await db
-        .select({
-          id: orderItems.id,
-          productId: orderItems.productId,
-          price: orderItems.price,
-          downloadToken: orderItems.downloadToken,
-          tokenExpiresAt: orderItems.tokenExpiresAt,
-          productTitle: products.title,
-          productSlug: products.slug,
-          previewImage: products.previewImage,
-        })
-        .from(orderItems)
-        .innerJoin(products, eq(orderItems.productId, products.id))
-        .where(eq(orderItems.orderId, found[0].id));
+      const ord = found[0];
+      const { items } = await fetchOrderItemsWithDownloadStats(ord.id, ord.status);
 
-      res.json({ order: found[0], items });
+      res.json({
+        order: {
+          id: ord.id,
+          orderNumber: ord.orderNumber,
+          customerName: ord.customerName,
+          customerEmail: maskEmail(ord.customerEmail),
+          totalAmount: ord.totalAmount,
+          discountAmount: ord.discountAmount,
+          status: ord.status,
+          paymentMethod: ord.paymentMethod,
+          paidAt: ord.paidAt,
+          createdAt: ord.createdAt,
+        },
+        items,
+      });
     } catch (error) {
       console.error('Order lookup error:', error);
       res.status(500).json({ error: 'ไม่สามารถดึงข้อมูลคำสั่งซื้อได้' });
+    }
+  });
+
+  // Lookup customer file download status & purchased items by lookupToken
+  app.get('/api/downloads/status/:token', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const token = String(req.params.token || '').trim();
+      if (!/^[a-zA-Z0-9_-]{8,128}$/.test(token)) {
+        return res.status(400).json({ error: 'รูปแบบรหัสติดตามการดาวน์โหลด (lookupToken) ไม่ถูกต้อง' });
+      }
+
+      const matched = await db
+        .select({
+          orderItem: orderItems,
+          order: orders,
+        })
+        .from(orderItems)
+        .innerJoin(orders, eq(orderItems.orderId, orders.id))
+        .where(eq(orderItems.downloadToken, token))
+        .limit(1);
+
+      if (matched.length === 0) {
+        return res.status(404).json({
+          error: 'ไม่พบข้อมูลลิงก์ดาวน์โหลดนี้ กรุณาตรวจสอบรหัส lookupToken หรือเลขที่คำสั่งซื้ออีกครั้ง',
+        });
+      }
+
+      const { order } = matched[0];
+      const { items, recentLogs, totalDownloadsInOrder } = await fetchOrderItemsWithDownloadStats(
+        order.id,
+        order.status,
+        token
+      );
+      const currentItem = items.find((i) => i.downloadToken === token) || items[0];
+
+      const isAdminUser =
+        req.dbUser?.role === 'admin' ||
+        req.dbUser?.email?.toLowerCase() === 'pragopkhammool@gmail.com';
+      const isOwner = Boolean(
+        req.dbUser &&
+          (isAdminUser ||
+            (order.userUid && order.userUid === req.dbUser.uid) ||
+            order.customerEmail.toLowerCase() === req.dbUser.email.toLowerCase())
+      );
+
+      res.json({
+        lookupToken: token,
+        isOwner,
+        requiresLoginToDownload: !req.dbUser,
+        order: {
+          orderNumber: order.orderNumber,
+          customerName: order.customerName,
+          maskedEmail: isOwner ? order.customerEmail : maskEmail(order.customerEmail),
+          totalAmount: order.totalAmount,
+          discountAmount: order.discountAmount,
+          status: order.status,
+          paymentMethod: order.paymentMethod,
+          paidAt: order.paidAt ? new Date(order.paidAt).toISOString() : null,
+          createdAt: new Date(order.createdAt).toISOString(),
+        },
+        currentItem,
+        items,
+        totalDownloadsInOrder,
+        recentLogs,
+      });
+    } catch (error) {
+      console.error('Download status lookup error:', error);
+      res.status(500).json({ error: 'ไม่สามารถตรวจสอบสถานะการดาวน์โหลดได้ในขณะนี้' });
+    }
+  });
+
+  // Refresh an expired 24-hour download link (authenticated order owner or admin only)
+  app.post('/api/downloads/refresh/:token', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const token = String(req.params.token || '').trim();
+      if (!/^[a-zA-Z0-9_-]{8,128}$/.test(token)) {
+        return res.status(400).json({ error: 'รูปแบบรหัสดาวน์โหลดไม่ถูกต้อง' });
+      }
+
+      const matched = await db
+        .select({
+          orderItem: orderItems,
+          order: orders,
+        })
+        .from(orderItems)
+        .innerJoin(orders, eq(orderItems.orderId, orders.id))
+        .where(eq(orderItems.downloadToken, token))
+        .limit(1);
+
+      if (matched.length === 0) {
+        return res.status(404).json({ error: 'ไม่พบรายการไฟล์ที่ร้องขอ' });
+      }
+
+      const { orderItem, order } = matched[0];
+      const isAdminUser =
+        req.dbUser?.role === 'admin' ||
+        req.dbUser?.email?.toLowerCase() === 'pragopkhammool@gmail.com';
+      const isOwner = Boolean(
+        isAdminUser ||
+          (order.userUid && order.userUid === req.dbUser!.uid) ||
+          order.customerEmail.toLowerCase() === req.dbUser!.email.toLowerCase()
+      );
+
+      if (!isOwner) {
+        return res.status(403).json({
+          error: 'อนุญาตให้เฉพาะเจ้าของคำสั่งซื้อต่ออายุลิงก์ดาวน์โหลดได้เท่านั้น',
+        });
+      }
+
+      if (order.status !== 'paid') {
+        return res.status(400).json({ error: 'คำสั่งซื้อนี้ยังไม่ได้ชำระเงิน ไม่สามารถต่ออายุลิงก์ได้' });
+      }
+
+      const nextExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await db
+        .update(orderItems)
+        .set({ tokenExpiresAt: nextExpiry })
+        .where(eq(orderItems.id, orderItem.id));
+
+      res.json({
+        ok: true,
+        downloadToken: orderItem.downloadToken,
+        tokenExpiresAt: nextExpiry.toISOString(),
+        remainingSeconds: 24 * 60 * 60,
+      });
+    } catch (error) {
+      console.error('Refresh download token failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถต่ออายุลิงก์ดาวน์โหลดได้ในขณะนี้' });
     }
   });
 
@@ -1041,21 +1284,7 @@ async function startServer() {
 
       const results = [];
       for (const ord of userOrders) {
-        const items = await db
-          .select({
-            id: orderItems.id,
-            productId: orderItems.productId,
-            price: orderItems.price,
-            downloadToken: orderItems.downloadToken,
-            tokenExpiresAt: orderItems.tokenExpiresAt,
-            productTitle: products.title,
-            productSlug: products.slug,
-            previewImage: products.previewImage,
-            fileSize: products.fileSize,
-          })
-          .from(orderItems)
-          .innerJoin(products, eq(orderItems.productId, products.id))
-          .where(eq(orderItems.orderId, ord.id));
+        const { items } = await fetchOrderItemsWithDownloadStats(ord.id, ord.status);
         results.push({ ...ord, items });
       }
 
@@ -1293,6 +1522,49 @@ async function startServer() {
     } catch (error) {
       console.error('Payroll tax template download failed:', error);
       res.status(500).json({ error: 'ไม่สามารถดาวน์โหลดไฟล์ตัวอย่างได้ในขณะนี้' });
+    }
+  });
+
+  // Public export for multi-employee Thai & Foreigner Withholding Tax summary table (.xlsx)
+  app.post('/api/payroll-tax-templates/wht-summary-export', async (req, res) => {
+    try {
+      const periodLabel = String(req.body?.periodLabel || 'รายเดือน').slice(0, 40);
+      const rawRows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+      if (rawRows.length === 0 || rawRows.length > 100) {
+        return res.status(400).json({ error: 'กรุณาส่งรายการคำนวณระหว่าง 1 ถึง 100 รายการ' });
+      }
+
+      const rows: WhtSummaryExportRow[] = rawRows.map((r: Record<string, unknown>) => ({
+        name: String(r?.name || 'ไม่ระบุชื่อ').slice(0, 120),
+        typeLabel: String(r?.typeLabel || '').slice(0, 80),
+        formType: String(r?.formType || 'ภ.ง.ด.1').slice(0, 20),
+        taxBearingLabel: String(r?.taxBearingLabel || '').slice(0, 40),
+        grossAmount: Number.isFinite(Number(r?.grossAmount)) ? Number(r.grossAmount) : 0,
+        ssoAmount: Number.isFinite(Number(r?.ssoAmount)) ? Number(r.ssoAmount) : 0,
+        pvdAmount: Number.isFinite(Number(r?.pvdAmount)) ? Number(r.pvdAmount) : 0,
+        ewfAmount: Number.isFinite(Number(r?.ewfAmount)) ? Number(r.ewfAmount) : 0,
+        whtAmount: Number.isFinite(Number(r?.whtAmount)) ? Number(r.whtAmount) : 0,
+        effectiveRatePct: Number.isFinite(Number(r?.effectiveRatePct)) ? Number(r.effectiveRatePct) : 0,
+        netPayAmount: Number.isFinite(Number(r?.netPayAmount)) ? Number(r.netPayAmount) : 0,
+        employerSsoAmount: Number.isFinite(Number(r?.employerSsoAmount)) ? Number(r.employerSsoAmount) : 0,
+        pp36VatAmount: Number.isFinite(Number(r?.pp36VatAmount)) ? Number(r.pp36VatAmount) : 0,
+        totalCompanyCost: Number.isFinite(Number(r?.totalCompanyCost)) ? Number(r.totalCompanyCost) : 0,
+      }));
+
+      const buffer = await generateWhtSummaryWorkbook({ periodLabel, rows });
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="WHT_Summary_Thai_Foreign_${rows.length}rows.xlsx"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(buffer);
+    } catch (error) {
+      console.error('WHT summary export failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถสร้างไฟล์ตารางสรุปภาษีได้ในขณะนี้' });
     }
   });
 
