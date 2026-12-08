@@ -23,6 +23,7 @@ import { fetchJsonSafe, queryLocalProducts } from '../lib/catalogClient';
 import { Product } from '../types';
 import { ProductCard } from '../components/ProductCard';
 import { GlobalSupportShareBanner } from '../components/GlobalSupportShareBanner';
+import { MobileHomeAppLauncher } from '../components/MobileAppMenu';
 
 const BRAND_BANNER =
   '/assets/aistudio/810659720_983970528045836_3360242927367859030_n_fcb7cbf0.png';
@@ -194,9 +195,12 @@ export function HomePage() {
   ];
 
   return (
-    <div className="space-y-16 sm:space-y-24 pb-16">
+    <div className="space-y-12 sm:space-y-20 lg:space-y-24 pb-16">
+      {/* 0. MOBILE APP-STYLE 4-COLUMN LAUNCHER (< lg only) */}
+      <MobileHomeAppLauncher />
+
       {/* 1. HERO SECTION */}
-      <section className="relative overflow-hidden pt-8 sm:pt-12 lg:pt-14">
+      <section className="relative overflow-hidden pt-2 sm:pt-6 lg:pt-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             <div className="lg:col-span-6 flex flex-col justify-center">
@@ -204,18 +208,18 @@ export function HomePage() {
                 กดแล้วจบ · แพลตฟอร์มที่ไว้วางใจโดย 140+ ธุรกิจและองค์กรทั่วไทย
               </p>
 
-              <h1 className="font-display font-bold text-3xl sm:text-4xl lg:text-5xl text-[#1E1B18] dark:text-orange-50 leading-[1.18] [text-wrap:balance]">
+              <h1 className="font-display font-bold text-2xl sm:text-4xl lg:text-5xl text-[#1E1B18] dark:text-orange-50 leading-[1.18] [text-wrap:balance]">
                 กดแล้วจบ · ตลาดเทมเพลต Excel &amp; ระบบธุรกิจ Web App ERP
               </h1>
 
-              <p className="mt-4 text-base sm:text-lg text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
+              <p className="mt-4 text-sm sm:text-lg text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
                 รวมเทมเพลตบัญชี สต๊อก POS เงินเดือน HR โครงสร้าง BOQ พร้อมตัวอย่าง Web App SaaS ERP 20 ระบบ ฟอรั่มชุมชน และเครื่องมือ AI คำนวณครบในที่เดียว
               </p>
 
-              {/* Inline Search Bar */}
+              {/* Inline Search Bar (Desktop — mobile uses the launcher search at top) */}
               <form
                 onSubmit={handleHeroSearch}
-                className="mt-6 flex flex-col sm:flex-row gap-2.5 max-w-xl"
+                className="hidden lg:flex mt-6 flex-row gap-2.5 max-w-xl"
               >
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />

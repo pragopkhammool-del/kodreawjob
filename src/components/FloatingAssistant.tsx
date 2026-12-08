@@ -49,9 +49,9 @@ export function FloatingAssistant() {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-40">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 lg:bottom-4 lg:right-4 z-30 no-print">
       {open && (
-        <div className="mb-3 w-[340px] sm:w-[370px] rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/50 soft-card overflow-hidden animate-fade-in-up">
+        <div className="mb-3 w-[calc(100vw-24px)] max-w-[370px] rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/50 soft-card overflow-hidden animate-fade-in-up">
           {/* Header */}
           <div className="bg-[#231915] px-4 py-3 flex items-center justify-between text-white">
             <div className="flex items-center gap-2">

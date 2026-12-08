@@ -4,6 +4,7 @@ import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { FloatingAssistant } from './components/FloatingAssistant';
 import { GlobalSupportShareBanner } from './components/GlobalSupportShareBanner';
+import { MobileBottomNav } from './components/MobileAppMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
 import { HomePage } from './pages/HomePage';
@@ -139,13 +140,14 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <div className="min-h-screen flex flex-col app-shell-bg bg-[#FFF7ED] text-[#1E1B18] dark:bg-[#14100E] dark:text-orange-50 transition-colors">
+        <div className="min-h-screen flex flex-col app-shell-bg bg-[#FFF7ED] text-[#1E1B18] dark:bg-[#14100E] dark:text-orange-50 transition-colors pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0">
           <Navbar />
           <main className="flex-1">
             <MainRouter />
             <GlobalSupportShareBanner variant="site-footer" />
           </main>
           <Footer />
+          <MobileBottomNav />
           <FloatingAssistant />
           <ToastContainer />
         </div>

@@ -5,8 +5,8 @@ import {
   Copy,
   ExternalLink,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
-  Menu,
   MessageCircle,
   Moon,
   Search,
@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { openMobileAppSheet } from './MobileAppMenu';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const BRAND_LOGO =
@@ -42,7 +43,6 @@ export function Navbar() {
     trackLinkClick,
   } = useApp();
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -72,7 +72,6 @@ export function Navbar() {
     e.preventDefault();
     const q = searchTerm.trim();
     setSearchOpen(false);
-    setMobileMenuOpen(false);
     navigate(q ? `/templates?search=${encodeURIComponent(q)}` : '/templates');
   };
 
@@ -90,7 +89,7 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-[#FFF7ED]/92 dark:bg-[#14100E]/92 border-b border-orange-200/80 dark:border-orange-900/40 transition-colors">
+      <header className="relative lg:sticky lg:top-0 z-30 lg:z-40 w-full backdrop-blur-md bg-[#FFF7ED]/95 dark:bg-[#14100E]/95 border-b border-orange-200/80 dark:border-orange-900/40 transition-colors no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 lg:gap-4">
           {/* Zone 1: Brand wordmark + logo */}
           <button
@@ -263,11 +262,12 @@ export function Navbar() {
             )}
 
             <button
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="เมนูนำทาง"
-              className="lg:hidden p-2 rounded-xl text-stone-700 dark:text-stone-200 hover:bg-orange-100 dark:hover:bg-orange-950/50"
+              type="button"
+              onClick={openMobileAppSheet}
+              aria-label="เปิดเมนูแอปทั้งหมด"
+              className="lg:hidden min-w-[40px] min-h-[40px] p-2 rounded-xl text-orange-600 dark:text-orange-400 bg-orange-100/80 dark:bg-orange-950/50 hover:bg-orange-200/70 transition-colors flex items-center justify-center"
             >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              <LayoutGrid className="w-5 h-5" />
             </button>
           </div>
         </div>
@@ -297,106 +297,6 @@ export function Navbar() {
           </div>
         )}
 
-        {/* Mobile Menu Drawer */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-orange-200 dark:border-orange-900/40 bg-white dark:bg-[#1F1815] px-4 py-4 space-y-2">
-            <form onSubmit={handleSearchSubmit} className="flex gap-2 pb-2">
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="ค้นหาเทมเพลต..."
-                className="flex-1 px-3 py-2 rounded-lg bg-[#FFF7ED] dark:bg-[#2A201B] text-sm text-[#1E1B18] dark:text-white focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-orange-500 text-white text-sm font-semibold"
-              >
-                ค้นหา
-              </button>
-            </form>
-            {navLinks.map((link) => (
-              <button
-                key={link.path}
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  navigate(link.path);
-                }}
-                className={`block w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium ${
-                  isActive(link.path)
-                    ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400'
-                    : 'text-stone-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-orange-950/30'
-                }`}
-              >
-                {link.label}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                navigate('/about');
-              }}
-              className="block w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-orange-950/30"
-            >
-              เกี่ยวกับเรา &amp; บทความ
-            </button>
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                navigate('/admin');
-              }}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 flex items-center gap-2"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              Admin จัดการหลังบ้าน
-            </button>
-            <div className="pt-2 border-t border-orange-100 dark:border-orange-900/40 flex flex-col gap-2">
-              {dbUser ? (
-                <>
-                  <button
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      navigate('/dashboard');
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 text-sm font-semibold text-left"
-                  >
-                    ไฟล์ของฉัน ({dbUser.name})
-                  </button>
-                  {isAdmin && (
-                    <button
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        navigate('/admin');
-                      }}
-                      className="w-full px-3 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-sm font-semibold text-left"
-                    >
-                      หน้าผู้ดูแลระบบ (Admin)
-                    </button>
-                  )}
-                  <button
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      logout();
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-rose-600 text-sm text-left"
-                  >
-                    ออกจากระบบ
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setAuthModalOpen(true);
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-orange-500 text-white text-sm font-semibold"
-                >
-                  เข้าสู่ระบบ Gmail / Google
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </header>
 
       {/* Sign-In Modal (Gmail / Google primary + LINE / Facebook guidance) */}
