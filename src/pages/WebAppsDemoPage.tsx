@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { CompactLikeButton, FacebookIcon, LineIcon } from '../components/SocialShareLikeBar';
 
 type DemoAppId =
   | 'stock'
@@ -589,26 +590,34 @@ export function WebAppsDemoPage() {
             <Share2 className="w-4 h-4 text-orange-400" />
             แชร์หน้าตัวอย่าง Web App:
           </span>
+          <CompactLikeButton
+            itemKey="page-webapps-demo"
+            label="ตัวอย่าง Web App 10 ระบบ"
+            baseCount={24}
+            className="!px-3 !py-1.5 !rounded-lg !text-xs"
+          />
           <a
             href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={() =>
               trackLinkClick('share-fb-webapps-demo', 'แชร์ Facebook ตัวอย่าง Web App', shareUrl)
             }
-            className="px-3 py-1.5 rounded-lg bg-[#1877F2] text-white text-xs font-bold"
+            className="px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs font-bold inline-flex items-center gap-1.5"
           >
+            <FacebookIcon className="w-3.5 h-3.5" />
             แชร์ Facebook
           </a>
           <a
             href={`https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(shareUrl)}`}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={() =>
               trackLinkClick('share-line-webapps-demo', 'แชร์ LINE ตัวอย่าง Web App', shareUrl)
             }
-            className="px-3 py-1.5 rounded-lg bg-[#06C755] text-white text-xs font-bold"
+            className="px-3 py-1.5 rounded-lg bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-bold inline-flex items-center gap-1.5"
           >
+            <LineIcon className="w-3.5 h-3.5" />
             แชร์ LINE
           </a>
         </div>

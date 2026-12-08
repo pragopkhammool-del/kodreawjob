@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { CompactLikeButton, FacebookIcon, LineIcon } from '../components/SocialShareLikeBar';
 import {
   downloadFormulasWorkbook,
   EXCEL_FORMULAS_50,
@@ -265,26 +266,34 @@ export function LearnFormulasPage() {
               <Share2 className="w-4 h-4 text-orange-400" />
               แชร์คลังความรู้ 50 สูตรให้เพื่อน:
             </span>
+            <CompactLikeButton
+              itemKey="page-learn-formulas"
+              label="คลังความรู้ 50 สูตร Excel"
+              baseCount={31}
+              className="!px-3.5 !py-2 !rounded-xl !text-xs"
+            />
             <a
               href={fbShareHref}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               onClick={() =>
                 trackLinkClick('share-fb-learn', 'แชร์ Facebook หน้าเรียนรู้ 50 สูตร', fbShareHref)
               }
               className="px-3.5 py-2 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
             >
+              <FacebookIcon className="w-3.5 h-3.5" />
               แชร์ Facebook
             </a>
             <a
               href={lineShareHref}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               onClick={() =>
                 trackLinkClick('share-line-learn', 'แชร์ LINE หน้าเรียนรู้ 50 สูตร', lineShareHref)
               }
               className="px-3.5 py-2 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
             >
+              <LineIcon className="w-3.5 h-3.5" />
               แชร์ LINE
             </a>
             <button
@@ -515,7 +524,13 @@ export function LearnFormulasPage() {
             <p>{selectedFormula.tip}</p>
           </div>
 
-          <div className="pt-2 border-t border-orange-100 dark:border-orange-900/40 flex flex-wrap gap-2">
+          <div className="pt-2 border-t border-orange-100 dark:border-orange-900/40 flex flex-wrap items-center gap-2">
+            <CompactLikeButton
+              itemKey={`formula-${selectedFormula.id}`}
+              label={`สูตร ${selectedFormula.name}`}
+              baseCount={6 + (selectedFormula.id % 14)}
+              className="!px-3 !py-2 !rounded-xl !text-xs"
+            />
             <a
               href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
                 shareUrl
@@ -523,7 +538,7 @@ export function LearnFormulasPage() {
                 `สูตร Excel ใช้จริง #${selectedFormula.id}: ${selectedFormula.name} (${selectedFormula.thaiName}) — ${selectedFormula.exampleFormula} จาก กดแล้วจบ`
               )}`}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               onClick={() =>
                 trackLinkClick(
                   `share-fb-formula-${selectedFormula.id}`,
@@ -531,9 +546,10 @@ export function LearnFormulasPage() {
                   shareUrl
                 )
               }
-              className="flex-1 py-2 px-3 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs font-bold text-center"
+              className="flex-1 py-2 px-3 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              แชร์สูตรนี้ไป Facebook
+              <FacebookIcon className="w-3.5 h-3.5" />
+              แชร์ Facebook
             </a>
             <a
               href={`https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(
@@ -542,7 +558,7 @@ export function LearnFormulasPage() {
                 `สูตร Excel: ${selectedFormula.name} (${selectedFormula.thaiName}) -> ${selectedFormula.exampleFormula}`
               )}`}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               onClick={() =>
                 trackLinkClick(
                   `share-line-formula-${selectedFormula.id}`,
@@ -550,9 +566,10 @@ export function LearnFormulasPage() {
                   shareUrl
                 )
               }
-              className="flex-1 py-2 px-3 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-bold text-center"
+              className="flex-1 py-2 px-3 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              แชร์สูตรนี้ไป LINE
+              <LineIcon className="w-3.5 h-3.5" />
+              แชร์ LINE
             </a>
           </div>
         </div>

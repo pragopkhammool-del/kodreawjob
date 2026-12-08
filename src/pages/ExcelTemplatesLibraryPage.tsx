@@ -37,6 +37,7 @@ import {
   PROJECT_MANAGEMENT_TEMPLATES,
   ProjectManagementTemplate,
 } from '../data/projectManagementTemplates';
+import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
 
 export interface ExcelTemplateItem {
   id: string;
@@ -812,18 +813,8 @@ export function ExcelTemplatesLibraryPage() {
     });
   };
 
-  const shareUrl =
-    typeof window !== 'undefined'
-      ? window.location.href
-      : 'https://kodraewjob.com/excel-templates';
   const shareText =
     'รวม 54 เทมเพลตการจัดการโครงการ + 56 เทมเพลต Excel ครบทุกสายงาน โหลดฟรี! - กดแล้วจบ';
-  const fbShareHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-    shareUrl
-  )}&quote=${encodeURIComponent(shareText)}`;
-  const lineShareHref = `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(
-    shareUrl
-  )}&text=${encodeURIComponent(shareText)}`;
 
   const pmCount = ALL_TEMPLATES.filter((t) => t.category === 'การจัดการโครงการ').length;
 
@@ -856,27 +847,13 @@ export function ExcelTemplatesLibraryPage() {
         </h1>
 
         <div className="flex items-center justify-between flex-wrap gap-4 pt-2 border-t border-orange-100 dark:border-orange-900/30">
-          <div className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-400">
-            <span className="font-semibold text-[#1E1B18] dark:text-orange-100">แชร์คลังเทมเพลตนี้:</span>
-            <a
-              href={fbShareHref}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => showToast({ type: 'success', title: 'เปิดหน้าต่างแชร์ Facebook' })}
-              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold inline-flex items-center gap-1.5"
-            >
-              <Share2 className="w-3.5 h-3.5" /> แชร์ Facebook
-            </a>
-            <a
-              href={lineShareHref}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => showToast({ type: 'success', title: 'เปิดหน้าต่างแชร์ LINE' })}
-              className="px-3 py-1.5 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white font-semibold inline-flex items-center gap-1.5"
-            >
-              <MessageCircle className="w-3.5 h-3.5" /> แชร์ LINE
-            </a>
-          </div>
+          <SocialShareLikeBar
+            itemKey="page-excel-templates"
+            shareTitle={shareText}
+            sharePath="/excel-templates"
+            baseLikes={36}
+            promptLabel="ถูกใจ & แชร์คลังนี้:"
+          />
           <button
             onClick={() => navigate('/blog/54-project-management-templates-excel-word')}
             className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline inline-flex items-center gap-1"
@@ -1443,26 +1420,15 @@ export function ExcelTemplatesLibraryPage() {
         <p className="text-xs sm:text-sm text-orange-100 max-w-xl mx-auto">
           หากเห็นว่ามีประโยชน์ อย่าลืมแชร์แบ่งปันให้เพื่อนร่วมทีมหรือคนในองค์กรของคุณนะครับ โหลดฟรี ใช้งานได้จริงทุกไฟล์!
         </p>
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <a
-            href={fbShareHref}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => showToast({ type: 'success', title: 'เปิดหน้าต่างแชร์ Facebook' })}
-            className="px-4 py-2 rounded-xl bg-white text-blue-600 font-semibold text-xs sm:text-sm inline-flex items-center gap-2 shadow"
-          >
-            <Share2 className="w-4 h-4" /> แชร์ Facebook
-          </a>
-          <a
-            href={lineShareHref}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => showToast({ type: 'success', title: 'เปิดหน้าต่างแชร์ LINE' })}
-            className="px-4 py-2 rounded-xl bg-white text-[#06C755] font-semibold text-xs sm:text-sm inline-flex items-center gap-2 shadow"
-          >
-            <MessageCircle className="w-4 h-4" /> แชร์ LINE
-          </a>
-        </div>
+        <SocialShareLikeBar
+          itemKey="page-excel-templates"
+          shareTitle={shareText}
+          sharePath="/excel-templates"
+          baseLikes={36}
+          size="md"
+          surface="inverted"
+          className="justify-center pt-2"
+        />
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { fetchJsonSafe, getLocalProductDetail } from '../lib/catalogClient';
 import { Product, Review } from '../types';
+import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
 
 interface ProductDetailData extends Product {
   reviews: Review[];
@@ -307,6 +308,17 @@ export function ProductDetailPage({ slug }: { slug: string }) {
               <Heart className={`w-4 h-4 ${isWished ? 'fill-rose-500 text-rose-500' : ''}`} />
               {isWished ? 'บันทึกในรายการโปรดแล้ว' : 'เพิ่มในรายการโปรด'}
             </button>
+
+            <div className="pt-2">
+              <SocialShareLikeBar
+                itemKey={`product-${product.slug}`}
+                shareTitle={product.title}
+                sharePath={`/templates/${product.slug}`}
+                baseLikes={Math.max(5, Math.min(48, Math.round((product.downloadCount || 20) * 0.35)))}
+                showCompactSocialText
+                promptLabel="แชร์:"
+              />
+            </div>
           </div>
 
           <div className="pt-4 border-t border-orange-100 dark:border-orange-900/40 flex items-center gap-2.5 text-xs text-stone-500 dark:text-stone-400">

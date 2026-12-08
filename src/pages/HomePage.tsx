@@ -22,6 +22,7 @@ import { useApp } from '../context/AppContext';
 import { fetchJsonSafe, queryLocalProducts } from '../lib/catalogClient';
 import { Product } from '../types';
 import { ProductCard } from '../components/ProductCard';
+import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
 
 const BRAND_BANNER =
   '/assets/aistudio/810659720_983970528045836_3360242927367859030_n_fcb7cbf0.png';
@@ -272,6 +273,16 @@ export function HomePage() {
                   <ShieldCheck className="w-4 h-4" />
                   Admin หลังบ้าน
                 </button>
+              </div>
+
+              <div className="mt-5 pt-4 border-t border-orange-200/70 dark:border-orange-900/40">
+                <SocialShareLikeBar
+                  itemKey="page-home"
+                  shareTitle="กดแล้วจบ (Kodraewjob) — ศูนย์รวมเทมเพลต Excel ฟรี ระบบ ERP และตลาดความรู้ภาษีเงินเดือน"
+                  sharePath="/"
+                  baseLikes={42}
+                  promptLabel="ถูกใจ & แชร์เว็บ:"
+                />
               </div>
             </div>
 

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { resolveApiUrl } from '../lib/catalogClient';
+import { CompactLikeButton, SocialShareLikeBar } from '../components/SocialShareLikeBar';
 import {
   ALLOWANCE_TABLE,
   calculateProgressiveTax,
@@ -498,6 +499,16 @@ export function PayrollTaxKnowledgePage() {
                 อ่านเกณฑ์ ม.76
                 <ArrowRight className="w-4 h-4" />
               </button>
+            </div>
+
+            <div className="pt-4 border-t border-orange-100 dark:border-orange-900/40">
+              <SocialShareLikeBar
+                itemKey="page-payroll-tax-hub"
+                shareTitle="คู่มือหักภาษี ณ ที่จ่ายเงินเดือนพนักงาน & คลังไฟล์ Excel ฟรีตามกฎหมายแรงงาน (อัปเดต 2569)"
+                sharePath="/payroll-tax-hub"
+                baseLikes={28}
+                promptLabel="ถูกใจ & แชร์:"
+              />
             </div>
           </div>
 
@@ -1131,9 +1142,13 @@ export function PayrollTaxKnowledgePage() {
                 </div>
 
                 <div className="pt-3 border-t border-orange-100/80 dark:border-orange-900/30 space-y-3">
-                  <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                    <span>ฟรี · .xlsx</span>
-                    <span>{count.toLocaleString()} ดาวน์โหลด</span>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                    <span>ฟรี · .xlsx · {count.toLocaleString()} โหลด</span>
+                    <CompactLikeButton
+                      itemKey={`tax-tpl-${tpl.slug}`}
+                      label={tpl.title}
+                      baseCount={Math.max(4, Math.round(tpl.downloads * 0.25))}
+                    />
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -1257,14 +1272,21 @@ export function PayrollTaxKnowledgePage() {
                   </ul>
                 </div>
 
-                <div className="pt-3 border-t border-orange-100/80 dark:border-orange-900/30 flex items-center justify-between text-xs">
-                  <span className="text-[11px] text-stone-400 truncate max-w-[60%]">
+                <div className="pt-3 border-t border-orange-100/80 dark:border-orange-900/30 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[11px] text-stone-400 truncate max-w-[44%]">
                     {mod.legalRef}
                   </span>
-                  <span className="font-semibold text-orange-600 dark:text-orange-400 inline-flex items-center gap-1 shrink-0">
-                    เปิดอ่าน
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <CompactLikeButton
+                      itemKey={`tax-mod-${mod.id}`}
+                      label={mod.title}
+                      baseCount={Math.max(5, Math.round(mod.views * 0.2))}
+                    />
+                    <span className="font-semibold text-orange-600 dark:text-orange-400 inline-flex items-center gap-1">
+                      เปิดอ่าน
+                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    </span>
+                  </div>
                 </div>
               </article>
             ))}
@@ -1594,6 +1616,19 @@ export function PayrollTaxKnowledgePage() {
                 ดูคลังเทมเพลตฟรี 110+ แบบ
               </button>
             </div>
+            <div className="pt-3 border-t border-orange-100 dark:border-orange-900/30 space-y-2">
+              <p className="text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                เห็นว่ามีประโยชน์ กดถูกใจหรือแชร์ให้ทีม HR / บัญชี
+              </p>
+              <SocialShareLikeBar
+                itemKey="page-payroll-tax-hub"
+                shareTitle="คู่มือหักภาษี ณ ที่จ่ายเงินเดือนพนักงาน & คลังไฟล์ Excel ฟรีตามกฎหมายแรงงาน (อัปเดต 2569)"
+                sharePath="/payroll-tax-hub"
+                baseLikes={28}
+                showCopyLink={false}
+                showCompactSocialText
+              />
+            </div>
             <p className="text-[11px] text-stone-400 leading-relaxed pt-2 border-t border-orange-100 dark:border-orange-900/30">
               หมายเหตุ: ข้อมูลนี้จัดทำขึ้นเพื่อการศึกษาและช่วยวางแผนเบื้องต้น กรณีมีข้อเท็จจริงเฉพาะทางควรตรวจสอบประกาศล่าสุดของกรมสรรพากรและกรมสวัสดิการและคุ้มครองแรงงานประกอบ
             </p>
@@ -1725,6 +1760,17 @@ export function PayrollTaxKnowledgePage() {
               ))}
             </div>
 
+            {/* Share & Like this Lesson */}
+            <div className="pt-4 border-t border-orange-100 dark:border-orange-900/40">
+              <SocialShareLikeBar
+                itemKey={`tax-mod-${activeModule.id}`}
+                shareTitle={`${activeModule.title} — ตลาดความรู้ภาษีเงินเดือน`}
+                sharePath="/payroll-tax-hub#knowledge-market"
+                baseLikes={Math.max(5, Math.round(activeModule.views * 0.2))}
+                promptLabel="แชร์บทเรียนนี้:"
+              />
+            </div>
+
             {/* Footer Action to download matching Excel template */}
             {(() => {
               const matched = FREE_PAYROLL_EXCEL_TEMPLATES.find(
@@ -1849,6 +1895,16 @@ export function PayrollTaxKnowledgePage() {
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div className="pt-3 border-t border-orange-100 dark:border-orange-900/40">
+              <SocialShareLikeBar
+                itemKey={`tax-tpl-${previewTemplate.slug}`}
+                shareTitle={`แจกฟรีไฟล์ Excel: ${previewTemplate.title}`}
+                sharePath="/payroll-tax-hub#free-excel-library"
+                baseLikes={Math.max(4, Math.round(previewTemplate.downloads * 0.25))}
+                promptLabel="แชร์ไฟล์ฟรีนี้:"
+              />
             </div>
 
             <div className="pt-4 border-t border-orange-100 dark:border-orange-900/40 flex flex-wrap items-center justify-between gap-3">

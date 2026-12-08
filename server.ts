@@ -5,7 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
   aiGenerations,
@@ -329,6 +329,124 @@ async function startServer() {
     } catch (error) {
       console.error('Link click tracking error:', error);
       res.status(500).json({ error: 'ไม่สามารถบันทึกการคลิกลิงก์ได้' });
+    }
+  });
+
+  // Persistent Like Counter (batched read + deduplicated per-visitor toggle)
+  app.get('/api/likes', async (req, res) => {
+    try {
+      const rawKeys = String(req.query.keys || '').trim();
+      if (!rawKeys) {
+        return res.json({ counts: {}, liked: {} });
+      }
+      const validKeys = Array.from(
+        new Set(
+          rawKeys
+            .split(',')
+            .map((k) => k.trim())
+            .filter((k) => /^[a-zA-Z0-9:_-]{1,72}$/.test(k))
+            .slice(0, 60)
+        )
+      );
+      if (validKeys.length === 0) {
+        return res.json({ counts: {}, liked: {} });
+      }
+
+      const visitorToken = String(req.query.visitorToken || '').trim();
+      const visitorKey = visitorToken
+        ? crypto.createHash('sha256').update(`tok:${visitorToken}`).digest('hex')
+        : crypto
+            .createHash('sha256')
+            .update(`net:${req.ip || 'unknown'}:${req.get('user-agent') || 'ua'}`)
+            .digest('hex');
+
+      const dbKeys = validKeys.map((k) => `like:${k}`);
+      const rows = await db
+        .select({
+          linkKey: linkClicks.linkKey,
+          visitorKey: linkClicks.visitorKey,
+        })
+        .from(linkClicks)
+        .where(inArray(linkClicks.linkKey, dbKeys));
+
+      const countSets = new Map<string, Set<string>>();
+      const liked: Record<string, boolean> = {};
+      for (const k of validKeys) {
+        countSets.set(k, new Set<string>());
+        liked[k] = false;
+      }
+
+      for (const row of rows) {
+        const shortKey = row.linkKey.startsWith('like:') ? row.linkKey.slice(5) : row.linkKey;
+        const set = countSets.get(shortKey);
+        if (!set) continue;
+        const vk = row.visitorKey || 'anon';
+        set.add(vk);
+        if (vk === visitorKey) {
+          liked[shortKey] = true;
+        }
+      }
+
+      const counts: Record<string, number> = {};
+      for (const k of validKeys) {
+        counts[k] = countSets.get(k)?.size || 0;
+      }
+
+      res.json({ counts, liked });
+    } catch (error) {
+      console.error('Failed to load likes:', error);
+      res.status(500).json({ error: 'ไม่สามารถโหลดยอดถูกใจได้' });
+    }
+  });
+
+  app.post('/api/likes/toggle', async (req, res) => {
+    try {
+      const key = String(req.body?.key || '').trim();
+      if (!/^[a-zA-Z0-9:_-]{1,72}$/.test(key)) {
+        return res.status(400).json({ error: 'รหัสรายการไม่ถูกต้อง' });
+      }
+      const label = String(req.body?.label || key).trim().slice(0, 140);
+      const visitorToken = String(req.body?.visitorToken || '').trim();
+      const visitorKey = visitorToken
+        ? crypto.createHash('sha256').update(`tok:${visitorToken}`).digest('hex')
+        : crypto
+            .createHash('sha256')
+            .update(`net:${req.ip || 'unknown'}:${req.get('user-agent') || 'ua'}`)
+            .digest('hex');
+
+      const dbKey = `like:${key}`;
+      const existing = await db
+        .select({ id: linkClicks.id })
+        .from(linkClicks)
+        .where(and(eq(linkClicks.linkKey, dbKey), eq(linkClicks.visitorKey, visitorKey)))
+        .limit(1);
+
+      let liked = false;
+      if (existing.length > 0) {
+        await db
+          .delete(linkClicks)
+          .where(and(eq(linkClicks.linkKey, dbKey), eq(linkClicks.visitorKey, visitorKey)));
+        liked = false;
+      } else {
+        await db.insert(linkClicks).values({
+          linkKey: dbKey,
+          label: `ถูกใจ: ${label}`,
+          targetUrl: `like://${key}`,
+          visitorKey,
+        });
+        liked = true;
+      }
+
+      const allForKey = await db
+        .select({ visitorKey: linkClicks.visitorKey })
+        .from(linkClicks)
+        .where(eq(linkClicks.linkKey, dbKey));
+
+      const uniqueVoters = new Set(allForKey.map((r) => r.visitorKey || 'anon'));
+      res.json({ ok: true, key, liked, count: uniqueVoters.size });
+    } catch (error) {
+      console.error('Toggle like error:', error);
+      res.status(500).json({ error: 'ไม่สามารถบันทึกการถูกใจได้' });
     }
   });
 
@@ -1440,6 +1558,7 @@ async function startServer() {
         { linkKey: string; label: string; targetUrl: string; clicks: number; lastClickedAt: Date }
       >();
       for (const c of allClicks) {
+        if (c.linkKey.startsWith('like:')) continue;
         const cur = clickMap.get(c.linkKey);
         if (!cur) {
           clickMap.set(c.linkKey, {

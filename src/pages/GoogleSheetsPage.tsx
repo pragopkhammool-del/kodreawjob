@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
 
 export interface TimesheetTemplateItem {
   id: string;
@@ -286,11 +287,7 @@ export function GoogleSheetsPage() {
     };
   }, [calcStart, calcEnd, calcBreakMins, calcOtHours, calcHourlyRate]);
 
-  const shareUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/google-sheets` : 'https://kodraewjob.com/google-sheets';
   const shareTitle = 'เทมเพลตตารางเวลาทำงาน & ใบบันทึกเวลาสำหรับ Excel และ Google Sheets — กดแล้วจบ';
-  const fbShareHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(shareTitle)}`;
-  const lineShareHref = `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareTitle)}`;
 
   const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -394,25 +391,15 @@ export function GoogleSheetsPage() {
             </a>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-stone-500">แชร์:</span>
-            <a
-              href={fbShareHref}
-              target="_blank"
-              rel="noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-[#1877F2] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Share2 className="w-3.5 h-3.5" /> Facebook
-            </a>
-            <a
-              href={lineShareHref}
-              target="_blank"
-              rel="noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-[#06C755] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <MessageCircle className="w-3.5 h-3.5" /> LINE
-            </a>
-          </div>
+          <SocialShareLikeBar
+            itemKey="page-google-sheets"
+            shareTitle={shareTitle}
+            sharePath="/google-sheets"
+            baseLikes={21}
+            showCopyLink={false}
+            showCompactSocialText
+            promptLabel="แชร์:"
+          />
         </div>
       </header>
 

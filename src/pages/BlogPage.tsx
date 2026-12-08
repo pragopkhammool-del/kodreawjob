@@ -7,13 +7,12 @@ import {
   Copy,
   FileText,
   Lightbulb,
-  MessageCircle,
   Search,
-  Share2,
   TriangleAlert,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ARTICLES_DATA, ArticleItem } from '../data/articlesData';
+import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
 
 interface BlogPageProps {
   slug?: string;
@@ -53,26 +52,12 @@ function ArticleCover({
 }
 
 function ArticleDetailView({ article }: { article: ArticleItem }) {
-  const { navigate, showToast, trackLinkClick } = useApp();
+  const { navigate, showToast } = useApp();
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [article.slug]);
-
-  const currentUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/blog/${article.slug}`
-      : `https://kodraewjob.com/blog/${article.slug}`;
-
-  const fbShareHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-    currentUrl
-  )}&quote=${encodeURIComponent(article.title)}`;
-
-  const lineShareHref = `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(
-    currentUrl
-  )}&text=${encodeURIComponent(`${article.title} — กดแล้วจบ`)}`;
 
   const handleCopyCommand = (code: string) => {
     navigator.clipboard?.writeText(code);
@@ -81,12 +66,7 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
     setTimeout(() => setCopiedCmd(null), 2000);
   };
 
-  const handleCopyArticleUrl = () => {
-    navigator.clipboard?.writeText(currentUrl);
-    setCopiedLink(true);
-    showToast({ type: 'success', title: 'คัดลอกลิงก์บทความแล้ว' });
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
+  const baseArticleLikes = Math.max(6, Math.min(45, Math.round((Number(String(article.views).replace(/[^0-9]/g, '')) || 30) * 0.25)));
 
   const relatedArticles = useMemo(
     () =>
@@ -148,55 +128,15 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
                 {article.summary}
               </p>
 
-              {/* Share Toolbar */}
-              <div className="pt-2 flex flex-wrap items-center gap-2.5">
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                  แชร์บทความนี้:
-                </span>
-                <a
-                  href={fbShareHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() =>
-                    trackLinkClick(
-                      `share-fb-${article.slug}`,
-                      `แชร์ Facebook: ${article.title}`,
-                      fbShareHref
-                    )
-                  }
-                  className="px-3.5 py-1.5 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  แชร์ Facebook
-                </a>
-                <a
-                  href={lineShareHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() =>
-                    trackLinkClick(
-                      `share-line-${article.slug}`,
-                      `แชร์ LINE: ${article.title}`,
-                      lineShareHref
-                    )
-                  }
-                  className="px-3.5 py-1.5 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  แชร์ LINE
-                </a>
-                <button
-                  type="button"
-                  onClick={handleCopyArticleUrl}
-                  className="px-3.5 py-1.5 rounded-xl bg-orange-50 dark:bg-[#2A201B] border border-orange-200 dark:border-orange-900/50 text-xs font-semibold text-[#1E1B18] dark:text-orange-100 hover:border-orange-400 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  {copiedLink ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-orange-600" />
-                  )}
-                  {copiedLink ? 'คัดลอกลิงก์แล้ว' : 'คัดลอกลิงก์'}
-                </button>
+              {/* Share & Like Toolbar */}
+              <div className="pt-2">
+                <SocialShareLikeBar
+                  itemKey={`blog-${article.slug}`}
+                  shareTitle={article.title}
+                  sharePath={`/blog/${article.slug}`}
+                  baseLikes={baseArticleLikes}
+                  promptLabel="ถูกใจ & แชร์:"
+                />
               </div>
             </header>
 
@@ -405,6 +345,20 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
                   )}
                 </section>
               ))}
+            </div>
+
+            {/* Bottom Share & Like Bar */}
+            <div className="pt-6 border-t border-orange-100 dark:border-orange-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span className="text-xs sm:text-sm font-semibold text-[#1E1B18] dark:text-orange-100">
+                บทความนี้มีประโยชน์ไหม? กดถูกใจหรือแชร์ให้เพื่อนได้ครับ
+              </span>
+              <SocialShareLikeBar
+                itemKey={`blog-${article.slug}`}
+                shareTitle={article.title}
+                sharePath={`/blog/${article.slug}`}
+                baseLikes={baseArticleLikes}
+                showCopyLink={false}
+              />
             </div>
 
             {/* Bottom Related Action CTA */}
