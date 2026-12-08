@@ -42,6 +42,10 @@ import {
   generateProductWorkbookBuffer,
 } from './src/services/excelGenerator.ts';
 import {
+  generateCustomPayrollTaxWorkbook,
+  generatePayrollTaxTemplateBuffer,
+} from './src/services/payrollTaxExcelGenerator.ts';
+import {
   chatMarketplaceAssistant,
   generateProductDescriptionAI,
   solveTechnicalProblem,
@@ -1032,6 +1036,75 @@ async function startServer() {
     } catch (error) {
       console.error('Secure download failed:', error);
       res.status(500).json({ error: 'ไม่สามารถดาวน์โหลดไฟล์ได้ในขณะนี้' });
+    }
+  });
+
+  // Public free Excel export from the interactive Payroll Tax & Labor Law simulator
+  app.get('/api/payroll-tax-templates/custom-export', async (req, res) => {
+    try {
+      const clampNum = (raw: unknown, fallback: number, min: number, max: number) => {
+        const parsed = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : NaN;
+        if (!Number.isFinite(parsed)) return fallback;
+        return Math.min(max, Math.max(min, parsed));
+      };
+
+      const salary = Math.round(clampNum(req.query.salary, 35000, 0, 10_000_000));
+      const ot = Math.round(clampNum(req.query.ot, 0, 0, 5_000_000));
+      const bonus = Math.round(clampNum(req.query.bonus, 0, 0, 50_000_000));
+      const rawCeiling = clampNum(req.query.ssoCeiling, 17500, 15000, 17500);
+      const ssoCeiling = rawCeiling <= 15000 ? 15000 : 17500;
+      const pvdRate = Number(clampNum(req.query.pvdRate, 0, 0, 15).toFixed(2));
+      const otherAllowances = Math.round(clampNum(req.query.otherAllowances, 0, 0, 5_000_000));
+      const consentDeductions = Math.round(clampNum(req.query.consentDeductions, 0, 0, 5_000_000));
+
+      const buffer = await generateCustomPayrollTaxWorkbook({
+        salary,
+        ot,
+        bonus,
+        ssoCeiling,
+        pvdRate,
+        otherAllowances,
+        consentDeductions,
+      });
+
+      const safeFilename = `Payroll_Tax_Report_${salary}.xlsx`;
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(buffer);
+    } catch (error) {
+      console.error('Payroll tax custom export failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถสร้างไฟล์รายงานคำนวณภาษีได้ในขณะนี้' });
+    }
+  });
+
+  // Public free download for the 8 Payroll Tax & Labor Law sample Excel (.xlsx) templates
+  app.get('/api/payroll-tax-templates/:slug/download', async (req, res) => {
+    try {
+      const slug = String(req.params.slug || '').trim();
+      if (!/^[a-z0-9-]+$/.test(slug) || slug.length > 80) {
+        return res.status(400).json({ error: 'รหัสเทมเพลตไม่ถูกต้อง' });
+      }
+
+      const generated = await generatePayrollTaxTemplateBuffer(slug);
+      if (!generated) {
+        return res.status(404).json({ error: 'ไม่พบไฟล์ตัวอย่างภาษีเงินเดือนที่ร้องขอ' });
+      }
+
+      const safeFilename = generated.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(generated.buffer);
+    } catch (error) {
+      console.error('Payroll tax template download failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถดาวน์โหลดไฟล์ตัวอย่างได้ในขณะนี้' });
     }
   });
 

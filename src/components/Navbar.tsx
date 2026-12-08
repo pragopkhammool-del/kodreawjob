@@ -57,6 +57,7 @@ export function Navbar() {
     { label: 'เทมเพลต', path: '/templates' },
     { label: 'Google Sheets', path: '/google-sheets' },
     { label: 'เทมเพลตฟรี 110+ แบบ', path: '/excel-templates' },
+    { label: 'ภาษีเงินเดือน', path: '/payroll-tax-hub' },
     { label: 'บทความ', path: '/blog' },
     { label: 'ตัวอย่าง Web App', path: '/webapps-demo' },
     { label: 'เรียนรู้ 50 สูตร', path: '/learn' },
@@ -77,6 +78,13 @@ export function Navbar() {
 
   const isActive = (path: string) => {
     if (path === '/') return route === '/';
+    if (path === '/payroll-tax-hub') {
+      return (
+        route.startsWith('/payroll-tax-hub') ||
+        route.startsWith('/tax-knowledge') ||
+        route.startsWith('/payroll-tax')
+      );
+    }
     return route.startsWith(path);
   };
 
@@ -106,7 +114,7 @@ export function Navbar() {
           </button>
 
           {/* Zone 2: Clean single-line navigation links */}
-          <nav className="hidden lg:flex items-center gap-4 xl:gap-5 text-xs xl:text-sm font-medium text-stone-700 dark:text-stone-300">
+          <nav className="hidden lg:flex items-center gap-3 xl:gap-4 text-xs font-medium text-stone-700 dark:text-stone-300 overflow-x-auto no-scrollbar">
             {navLinks.map((link) => (
               <button
                 key={link.path}

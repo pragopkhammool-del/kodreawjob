@@ -233,6 +233,14 @@ export function Footer() {
             </li>
             <li>
               <button
+                onClick={() => navigate('/payroll-tax-hub')}
+                className="hover:text-orange-400 transition-colors text-left"
+              >
+                ตลาดความรู้ภาษีเงินเดือน &amp; ไฟล์ฟรี
+              </button>
+            </li>
+            <li>
+              <button
                 onClick={() => navigate('/learn')}
                 className="hover:text-orange-400 transition-colors text-left"
               >

@@ -19,6 +19,7 @@ import { WebAppsDemoPage } from './pages/WebAppsDemoPage';
 import { ExcelTemplatesLibraryPage } from './pages/ExcelTemplatesLibraryPage';
 import { BlogPage } from './pages/BlogPage';
 import { GoogleSheetsPage } from './pages/GoogleSheetsPage';
+import { PayrollTaxKnowledgePage } from './pages/PayrollTaxKnowledgePage';
 import {
   AboutPage,
   CoffeeSupportPage,
@@ -50,6 +51,13 @@ function MainRouter() {
   }
   if (pathname === '/google-sheets' || pathname === '/category/google-sheets') {
     return <GoogleSheetsPage />;
+  }
+  if (
+    pathname === '/payroll-tax-hub' ||
+    pathname === '/tax-knowledge' ||
+    pathname === '/payroll-tax'
+  ) {
+    return <PayrollTaxKnowledgePage />;
   }
   if (pathname === '/coffee') {
     return <CoffeeSupportPage />;

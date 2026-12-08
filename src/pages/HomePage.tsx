@@ -251,6 +251,13 @@ export function HomePage() {
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
+                  onClick={() => navigate('/payroll-tax-hub')}
+                  className="px-5 py-3 rounded-xl bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/50 hover:border-orange-500 text-[#1E1B18] dark:text-white text-sm font-semibold inline-flex items-center gap-2 transition-all hover:-translate-y-0.5"
+                >
+                  <Calculator className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  ตลาดความรู้ภาษีเงินเดือน
+                </button>
+                <button
                   onClick={() => navigate('/forum')}
                   className="px-5 py-3 rounded-xl bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/50 hover:border-orange-500 text-[#1E1B18] dark:text-white text-sm font-semibold inline-flex items-center gap-2 transition-all hover:-translate-y-0.5"
                 >
