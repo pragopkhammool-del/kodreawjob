@@ -22,7 +22,7 @@ import { useApp } from '../context/AppContext';
 import { fetchJsonSafe, queryLocalProducts } from '../lib/catalogClient';
 import { Product } from '../types';
 import { ProductCard } from '../components/ProductCard';
-import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
+import { GlobalSupportShareBanner } from '../components/GlobalSupportShareBanner';
 
 const BRAND_BANNER =
   '/assets/aistudio/810659720_983970528045836_3360242927367859030_n_fcb7cbf0.png';
@@ -274,16 +274,6 @@ export function HomePage() {
                   Admin หลังบ้าน
                 </button>
               </div>
-
-              <div className="mt-5 pt-4 border-t border-orange-200/70 dark:border-orange-900/40">
-                <SocialShareLikeBar
-                  itemKey="page-home"
-                  shareTitle="กดแล้วจบ (Kodraewjob) — ศูนย์รวมเทมเพลต Excel ฟรี ระบบ ERP และตลาดความรู้ภาษีเงินเดือน"
-                  sharePath="/"
-                  baseLikes={42}
-                  promptLabel="ถูกใจ & แชร์เว็บ:"
-                />
-              </div>
             </div>
 
             {/* Attached Brand Banner Showcase */}
@@ -308,6 +298,9 @@ export function HomePage() {
               </div>
             </div>
           </div>
+
+          {/* SUPPORT & SHARE BANNER (Like 28 · Facebook · LINE · Copy Link · Coffee QR) */}
+          <GlobalSupportShareBanner variant="home-featured" />
 
           {/* 2. TRUST BAR */}
           <div className="mt-10 sm:mt-12 rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 soft-card p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-3 gap-6">

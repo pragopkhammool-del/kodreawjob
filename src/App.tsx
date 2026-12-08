@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { FloatingAssistant } from './components/FloatingAssistant';
+import { GlobalSupportShareBanner } from './components/GlobalSupportShareBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
 import { HomePage } from './pages/HomePage';
@@ -142,6 +143,7 @@ export default function App() {
           <Navbar />
           <main className="flex-1">
             <MainRouter />
+            <GlobalSupportShareBanner variant="site-footer" />
           </main>
           <Footer />
           <FloatingAssistant />
