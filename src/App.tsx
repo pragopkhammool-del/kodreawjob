@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
+import { NotificationProvider } from './context/NotificationContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { FloatingAssistant } from './components/FloatingAssistant';
@@ -148,17 +149,19 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <div className="min-h-screen flex flex-col app-shell-bg bg-[#FFF7ED] text-[#1E1B18] dark:bg-[#14100E] dark:text-orange-50 transition-colors pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0">
-          <Navbar />
-          <main className="flex-1">
-            <MainRouter />
-            <GlobalSupportShareBanner variant="site-footer" />
-          </main>
-          <Footer />
-          <MobileBottomNav />
-          <FloatingAssistant />
-          <ToastContainer />
-        </div>
+        <NotificationProvider>
+          <div className="min-h-screen flex flex-col app-shell-bg bg-[#FFF7ED] text-[#1E1B18] dark:bg-[#14100E] dark:text-orange-50 transition-colors pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0">
+            <Navbar />
+            <main className="flex-1">
+              <MainRouter />
+              <GlobalSupportShareBanner variant="site-footer" />
+            </main>
+            <Footer />
+            <MobileBottomNav />
+            <FloatingAssistant />
+            <ToastContainer />
+          </div>
+        </NotificationProvider>
       </AppProvider>
     </ErrorBoundary>
   );

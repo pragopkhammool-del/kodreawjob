@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { openMobileAppSheet } from './MobileAppMenu';
+import { NotificationBell } from './NotificationBell';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const BRAND_LOGO =
@@ -90,7 +91,7 @@ export function Navbar() {
   return (
     <>
       <header className="relative lg:sticky lg:top-0 z-30 lg:z-40 w-full backdrop-blur-md bg-[#FFF7ED]/95 dark:bg-[#14100E]/95 border-b border-orange-200/80 dark:border-orange-900/40 transition-colors no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 lg:gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 lg:gap-4">
           {/* Zone 1: Brand wordmark + logo */}
           <button
             onClick={() => navigate('/')}
@@ -133,7 +134,7 @@ export function Navbar() {
           </nav>
 
           {/* Zone 3: Compact action cluster */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <button
               onClick={() => setSearchOpen((prev) => !prev)}
               aria-label="ค้นหาเทมเพลต"
@@ -153,6 +154,8 @@ export function Navbar() {
                 <Moon className="w-4 h-4 sm:w-5 sm:h-5" />
               )}
             </button>
+
+            <NotificationBell />
 
             <button
               onClick={() => navigate('/cart')}

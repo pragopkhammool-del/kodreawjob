@@ -36,6 +36,11 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email == 'pragopkhammool@gmail.com';
     }
 
+    function isConversationIdParticipant(convId) {
+      return convId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$') ||
+        convId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$');
+    }
+
     function isValidProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt']) &&
         data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'bio', 'createdAt']) &&
@@ -118,6 +123,7 @@ service cloud.firestore {
         data.keys().hasOnly(['participantA', 'participantB', 'participantAName', 'participantBName', 'lastMessage', 'updatedAt']) &&
         data.participantA is string && data.participantA.size() >= 1 && data.participantA.size() <= 128 &&
         data.participantB is string && data.participantB.size() >= 1 && data.participantB.size() <= 128 &&
+        data.participantA != data.participantB &&
         data.participantAName is string && data.participantAName.size() >= 1 && data.participantAName.size() <= 120 &&
         data.participantBName is string && data.participantBName.size() >= 1 && data.participantBName.size() <= 120 &&
         (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 500)) &&
@@ -150,6 +156,35 @@ service cloud.firestore {
         data.lastVisitorId is string && data.lastVisitorId.size() >= 8 && data.lastVisitorId.size() <= 128 &&
         data.lastVisitorId.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'senderId', 'senderName', 'type', 'title', 'body', 'targetUrl', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly(['recipientId', 'senderId', 'senderName', 'senderAvatar', 'type', 'title', 'body', 'targetUrl', 'isRead', 'createdAt']) &&
+        data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 512)) &&
+        data.type in ['mention', 'dm', 'comment', 'reaction', 'update'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+        data.targetUrl is string && data.targetUrl.size() >= 1 && data.targetUrl.size() <= 300 &&
+        data.targetUrl.matches('^/([^/].*)?$') &&
+        data.isRead is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'title', 'body', 'targetUrl', 'category', 'createdAt']) &&
+        data.keys().hasOnly(['authorId', 'authorName', 'title', 'body', 'targetUrl', 'category', 'createdAt']) &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 500 &&
+        data.targetUrl is string && data.targetUrl.size() >= 1 && data.targetUrl.size() <= 300 &&
+        data.targetUrl.matches('^/([^/].*)?$') &&
+        data.category in ['feature', 'template', 'article', 'system'] &&
+        data.createdAt is timestamp;
     }
 
     // Profiles (public display info only, no PII)
@@ -217,15 +252,18 @@ service cloud.firestore {
 
     // Direct Messages (1-to-1)
     match /conversations/{convId} {
-      allow get: if isSignedIn() && isValidId(convId) && (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid);
+      allow get: if isSignedIn() && isValidId(convId) && (
+        (resource == null && isConversationIdParticipant(convId)) ||
+        (resource != null && (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid))
+      );
       allow list: if isSignedIn() && (resource.data.participantA == request.auth.uid || resource.data.participantB == request.auth.uid);
-      allow create: if isVerifiedUser() && isValidId(convId) && isValidConversation(incoming()) && (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid) && incoming().updatedAt == request.time;
+      allow create: if isVerifiedUser() && isValidId(convId) && isValidConversation(incoming()) && convId == incoming().participantA + '_' + incoming().participantB && (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid) && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() && isValidId(convId) && isValidConversation(incoming()) && (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid) && incoming().participantA == existing().participantA && incoming().participantB == existing().participantB && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']) && incoming().updatedAt == request.time;
 
       match /messages/{messageId} {
-        allow get: if isSignedIn() && isValidId(convId) && isValidId(messageId) && (get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid || get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid);
-        allow list: if isSignedIn() && isValidId(convId) && (get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid || get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid);
-        allow create: if isVerifiedUser() && isValidId(convId) && isValidId(messageId) && isValidMessage(incoming()) && incoming().createdAt == request.time && (get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid || get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid);
+        allow get: if isSignedIn() && isValidId(convId) && isValidId(messageId) && exists(/databases/$(database)/documents/conversations/$(convId)) && (get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid || get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid);
+        allow list: if isSignedIn() && isValidId(convId) && exists(/databases/$(database)/documents/conversations/$(convId)) && (get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid || get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid);
+        allow create: if isVerifiedUser() && isValidId(convId) && isValidId(messageId) && isValidMessage(incoming()) && incoming().createdAt == request.time && exists(/databases/$(database)/documents/conversations/$(convId)) && (get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid || get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid);
       }
     }
 
@@ -243,6 +281,24 @@ service cloud.firestore {
       allow create: if isValidId(statId) && statId == 'visitors' && isValidSiteVisitorStats(incoming()) && incoming().totalCount == 1 && incoming().updatedAt == request.time && !exists(/databases/$(database)/documents/visitors/$(incoming().lastVisitorId)) && existsAfter(/databases/$(database)/documents/visitors/$(incoming().lastVisitorId));
       allow update: if isValidId(statId) && statId == 'visitors' && isValidSiteVisitorStats(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['totalCount', 'lastVisitorId', 'updatedAt']) && incoming().totalCount == existing().totalCount + 1 && incoming().updatedAt == request.time && !exists(/databases/$(database)/documents/visitors/$(incoming().lastVisitorId)) && existsAfter(/databases/$(database)/documents/visitors/$(incoming().lastVisitorId));
       allow delete: if false;
+    }
+
+    // Private Per-User Real-Time Notifications (Mentions, Direct Messages, Comments, Reactions)
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && existing().recipientId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(notifId) && isValidNotification(incoming()) && incoming().senderId == request.auth.uid && incoming().recipientId != request.auth.uid && incoming().isRead == false && incoming().createdAt == request.time && (incoming().type != 'update' || isAdmin());
+      allow update: if isSignedIn() && isValidId(notifId) && isValidNotification(incoming()) && existing().recipientId == request.auth.uid && incoming().recipientId == existing().recipientId && incoming().senderId == existing().senderId && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isSignedIn() && isValidId(notifId) && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    // Public Site-Wide Update Announcements (Admin broadcast only)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming()) && incoming().authorId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming()) && incoming().authorId == existing().authorId && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(announcementId);
     }
   }
 }

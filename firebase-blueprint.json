@@ -146,6 +146,39 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["totalCount", "lastVisitorId", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Per-user real-time notification for mentions, direct messages, comments, and reactions",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderAvatar": { "type": "string", "maxLength": 512 },
+        "type": { "type": "string", "enum": ["mention", "dm", "comment", "reaction", "update"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "targetUrl": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^/.*" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "senderId", "senderName", "type", "title", "body", "targetUrl", "isRead", "createdAt"]
+    },
+    "SiteAnnouncement": {
+      "title": "SiteAnnouncement",
+      "description": "Public site-wide update or announcement broadcast by Admin for desktop and mobile alerts",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "targetUrl": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^/.*" },
+        "category": { "type": "string", "enum": ["feature", "template", "article", "system"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "body", "targetUrl", "category", "createdAt"]
     }
   },
   "firestore": {
@@ -192,6 +225,14 @@
     "/site_stats/{statId}": {
       "schema": { "$ref": "#/entities/SiteVisitorStats" },
       "description": "Global unique visitor counter document"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Private per-user notifications for direct messages, mentions, comments, and reactions"
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/SiteAnnouncement" },
+      "description": "Admin-broadcast public announcements and platform updates"
     }
   }
 }

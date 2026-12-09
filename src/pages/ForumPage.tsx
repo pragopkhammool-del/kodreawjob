@@ -6,8 +6,8 @@ import {
   doc,
   getDoc,
   increment,
+  limit,
   onSnapshot,
-  or,
   orderBy,
   query,
   serverTimestamp,
@@ -16,6 +16,8 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  AtSign,
+  BellRing,
   BookOpen,
   Check,
   Heart,
@@ -35,6 +37,8 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { SendUserNotificationInput, useNotifications } from '../context/NotificationContext';
+import { extractMentionedProfiles } from '../lib/browserNotifications';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 const FORUM_BANNER = '/src/assets/images/forum_community_banner_1795678106886.jpg';
@@ -147,16 +151,22 @@ function PostCard({
   currentName,
   currentAvatar,
   isAdmin,
+  profiles,
+  highlighted,
   onRequireAuth,
   onToast,
+  onNotify,
 }: {
   post: ForumPostItem;
   currentUid: string | null;
   currentName: string;
   currentAvatar?: string;
   isAdmin: boolean;
+  profiles: ForumProfile[];
+  highlighted?: boolean;
   onRequireAuth: () => void;
   onToast: (t: { type: 'success' | 'error' | 'info'; title: string; description?: string }) => void;
+  onNotify: (input: SendUserNotificationInput) => Promise<void>;
 }) {
   const [myReaction, setMyReaction] = useState<ReactionType | null>(null);
   const [reactionCounts, setReactionCounts] = useState<Record<string, number>>({});
@@ -235,6 +245,16 @@ function PostCard({
           createdAt: serverTimestamp(),
         });
         await updateDoc(postRef, { likesCount: increment(1) });
+        if (post.authorId && post.authorId !== currentUid) {
+          const meta = REACTIONS.find((r) => r.type === type);
+          void onNotify({
+            recipientId: post.authorId,
+            type: 'reaction',
+            title: `${currentName} กด${meta?.label || 'ถูกใจ'}โพสต์ของคุณ`,
+            body: (post.content || 'โพสต์สื่อของคุณในฟอรั่มชุมชน').slice(0, 140),
+            targetUrl: `/forum?post=${post.id}`,
+          });
+        }
       }
     } catch (error) {
       onToast({ type: 'error', title: 'ไม่สามารถแสดงความรู้สึกได้ กรุณาลองใหม่' });
@@ -293,6 +313,33 @@ function PostCard({
       await updateDoc(doc(db, 'posts', post.id), {
         commentsCount: increment(1),
       });
+
+      const commentPreview = text || '[แนบไฟล์/รูปภาพในความคิดเห็น]';
+      const mentioned = extractMentionedProfiles(text, profiles, currentUid);
+      const mentionedUids = new Set(mentioned.map((m) => m.uid));
+
+      // Notify @mentioned members in comment
+      mentioned.forEach((m) => {
+        void onNotify({
+          recipientId: m.uid,
+          type: 'mention',
+          title: `${currentName} พูดถึงคุณในความคิดเห็น`,
+          body: commentPreview.slice(0, 180),
+          targetUrl: `/forum?post=${post.id}`,
+        });
+      });
+
+      // Notify post author (if not already notified as @mentioned)
+      if (post.authorId && post.authorId !== currentUid && !mentionedUids.has(post.authorId)) {
+        void onNotify({
+          recipientId: post.authorId,
+          type: 'comment',
+          title: `${currentName} แสดงความคิดเห็นบนโพสต์ของคุณ`,
+          body: commentPreview.slice(0, 180),
+          targetUrl: `/forum?post=${post.id}`,
+        });
+      }
+
       setCommentText('');
       setCommentFileUrl(null);
       setCommentsOpen(true);
@@ -317,7 +364,14 @@ function PostCard({
   const totalReacts = Object.values(reactionCounts).reduce((a, b) => a + b, 0) || post.likesCount;
 
   return (
-    <article className="rounded-2xl bg-white dark:bg-[#1F1815] border border-orange-200/80 dark:border-orange-900/40 soft-card overflow-visible">
+    <article
+      id={`post-${post.id}`}
+      className={`rounded-2xl bg-white dark:bg-[#1F1815] border soft-card overflow-visible transition-all ${
+        highlighted
+          ? 'border-orange-500 ring-2 ring-orange-400/50'
+          : 'border-orange-200/80 dark:border-orange-900/40'
+      }`}
+    >
       {/* Header */}
       <div className="p-4 sm:p-5 flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -593,6 +647,7 @@ function PostCard({
 
 export function ForumPage() {
   const {
+    route,
     firebaseUser,
     dbUser,
     isAdmin,
@@ -600,8 +655,16 @@ export function ForumPage() {
     setAuthModalOpen,
     showToast,
   } = useApp();
+  const {
+    isDesktopActive,
+    requestingPermission,
+    requestDesktopPermission,
+    sendUserNotification,
+  } = useNotifications();
 
   const [tab, setTab] = useState<ForumTab>('feed');
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
+  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
   const [posts, setPosts] = useState<ForumPostItem[]>([]);
   const [pages, setPages] = useState<ForumPageItem[]>([]);
   const [groups, setGroups] = useState<ForumGroupItem[]>([]);
@@ -645,6 +708,9 @@ export function ForumPage() {
   const [dmText, setDmText] = useState('');
   const [dmImageUrl, setDmImageUrl] = useState<string | null>(null);
   const [dmAudioUrl, setDmAudioUrl] = useState<string | null>(null);
+  const [openingConvUid, setOpeningConvUid] = useState<string | null>(null);
+  const [sendingDm, setSendingDm] = useState(false);
+  const dmEndRef = useRef<HTMLDivElement | null>(null);
 
   const currentUid = firebaseUser?.uid || null;
   const currentName =
@@ -708,47 +774,89 @@ export function ForumPage() {
     if (!currentUid) {
       setProfiles([]);
       setConversations([]);
+      setActiveConv(null);
       return;
     }
 
     const unsubProfiles = onSnapshot(
-      collection(db, 'profiles'),
+      query(collection(db, 'profiles'), limit(50)),
       (snap) => {
         setProfiles(
           snap.docs
             .map((d) => d.data() as ForumProfile)
-            .filter((p) => p.uid !== currentUid)
+            .filter((p) => p.uid && p.uid !== currentUid)
         );
       },
       (err) => console.warn('Profiles list error:', err)
     );
 
-    // Must match firestore.rules list rule: participantA == uid || participantB == uid
-    const convQuery = query(
-      collection(db, 'conversations'),
-      or(where('participantA', '==', currentUid), where('participantB', '==', currentUid))
+    // Use two bounded single-field equality listeners to avoid disjunctive or() index issues
+    // and match firestore.rules list rule (participantA == uid || participantB == uid) cleanly.
+    const convMapA = new Map<string, ConversationItem>();
+    const convMapB = new Map<string, ConversationItem>();
+
+    const syncConversations = () => {
+      const merged = new Map<string, ConversationItem>();
+      convMapA.forEach((v, k) => merged.set(k, v));
+      convMapB.forEach((v, k) => merged.set(k, v));
+      const list = Array.from(merged.values()).sort((a, b) => {
+        const tA = a.updatedAt?.toMillis?.() || 0;
+        const tB = b.updatedAt?.toMillis?.() || 0;
+        return tB - tA;
+      });
+      setConversations(list);
+    };
+
+    const handleConvListError = (err: unknown) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'conversations');
+      } catch {
+        // Logged structured FirestoreErrorInfo without crashing UI
+      }
+    };
+
+    const unsubConvsA = onSnapshot(
+      query(
+        collection(db, 'conversations'),
+        where('participantA', '==', currentUid),
+        limit(50)
+      ),
+      (snap) => {
+        convMapA.clear();
+        snap.docs.forEach((d) => {
+          convMapA.set(d.id, {
+            id: d.id,
+            ...(d.data() as Omit<ConversationItem, 'id'>),
+          });
+        });
+        syncConversations();
+      },
+      handleConvListError
     );
 
-    const unsubConvs = onSnapshot(
-      convQuery,
+    const unsubConvsB = onSnapshot(
+      query(
+        collection(db, 'conversations'),
+        where('participantB', '==', currentUid),
+        limit(50)
+      ),
       (snap) => {
-        const list: ConversationItem[] = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ConversationItem, 'id'>),
-        }));
-        list.sort((a, b) => {
-          const tA = a.updatedAt?.toMillis?.() || 0;
-          const tB = b.updatedAt?.toMillis?.() || 0;
-          return tB - tA;
+        convMapB.clear();
+        snap.docs.forEach((d) => {
+          convMapB.set(d.id, {
+            id: d.id,
+            ...(d.data() as Omit<ConversationItem, 'id'>),
+          });
         });
-        setConversations(list);
+        syncConversations();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'conversations')
+      handleConvListError
     );
 
     return () => {
       unsubProfiles();
-      unsubConvs();
+      unsubConvsA();
+      unsubConvsB();
     };
   }, [currentUid]);
 
@@ -778,7 +886,7 @@ export function ForumPage() {
     };
   }, [currentUid, groups]);
 
-  // Listen to Active Conversation Messages
+  // Listen to Active Conversation Messages (latest 100 messages in chronological order)
   useEffect(() => {
     if (!activeConv || !currentUid) {
       setDmMessages([]);
@@ -786,23 +894,92 @@ export function ForumPage() {
     }
     const q = query(
       collection(db, 'conversations', activeConv.id, 'messages'),
-      orderBy('createdAt', 'asc')
+      orderBy('createdAt', 'desc'),
+      limit(100)
     );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setDmMessages(
-          snap.docs.map((d) => ({
+        const items: DirectMessageItem[] = snap.docs
+          .map((d) => ({
             id: d.id,
             ...(d.data() as Omit<DirectMessageItem, 'id'>),
           }))
-        );
+          .sort((a, b) => {
+            const tA = a.createdAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
+            const tB = b.createdAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
+            return tA - tB;
+          });
+        setDmMessages(items);
       },
-      (err) =>
-        handleFirestoreError(err, OperationType.LIST, `conversations/${activeConv.id}/messages`)
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, `conversations/${activeConv.id}/messages`);
+        } catch {
+          // Logged structured FirestoreErrorInfo without crashing UI
+        }
+      }
     );
     return () => unsub();
-  }, [activeConv, currentUid]);
+  }, [activeConv?.id, currentUid]);
+
+  // Auto-scroll to newest direct message
+  useEffect(() => {
+    if (tab === 'messenger' && activeConv) {
+      dmEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [dmMessages.length, activeConv?.id, tab]);
+
+  // Deep-link handling when clicking Desktop/Mobile OS notifications or Bell inbox items
+  // Supports /forum?tab=messenger&conv={convId} and /forum?post={postId}
+  useEffect(() => {
+    const queryStr = route.includes('?') ? route.slice(route.indexOf('?') + 1) : '';
+    if (!queryStr) return;
+    const params = new URLSearchParams(queryStr);
+    const targetTab = params.get('tab');
+    const targetConvId = params.get('conv');
+    const targetPostId = params.get('post');
+
+    if (targetTab === 'messenger' || targetConvId) {
+      setTab('messenger');
+      if (targetConvId && currentUid) {
+        const found = conversations.find((c) => c.id === targetConvId);
+        if (found) {
+          setActiveConv(found);
+        } else {
+          getDoc(doc(db, 'conversations', targetConvId))
+            .then((snap) => {
+              if (snap.exists()) {
+                setActiveConv({
+                  id: snap.id,
+                  ...(snap.data() as Omit<ConversationItem, 'id'>),
+                });
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    } else if (targetTab === 'pages' || targetTab === 'groups' || targetTab === 'feed') {
+      setTab(targetTab);
+    }
+
+    if (targetPostId) {
+      setTab('feed');
+      setSelectedContext({ type: 'feed' });
+      setHighlightedPostId(targetPostId);
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById(`post-${targetPostId}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 220);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightedPostId((prev) => (prev === targetPostId ? null : prev));
+      }, 5000);
+      return () => {
+        window.clearTimeout(timer);
+        window.clearTimeout(clearTimer);
+      };
+    }
+  }, [route, currentUid, conversations]);
 
   const uploadCommunityMedia = async (file: File): Promise<string | null> => {
     const token = await getIdToken();
@@ -901,11 +1078,12 @@ export function ForumPage() {
     }
     setPublishing(true);
     try {
-      await addDoc(collection(db, 'posts'), {
+      const trimmedContent = postContent.trim().slice(0, 4000);
+      const postRef = await addDoc(collection(db, 'posts'), {
         authorId: currentUid,
         authorName: currentName.slice(0, 120),
         ...(currentAvatar ? { authorAvatar: currentAvatar.slice(0, 512) } : {}),
-        content: postContent.trim().slice(0, 4000),
+        content: trimmedContent,
         ...(postImageUrl ? { imageUrl: postImageUrl.slice(0, 512) } : {}),
         ...(postAudioUrl ? { audioUrl: postAudioUrl.slice(0, 512) } : {}),
         contextType: selectedContext.type,
@@ -915,10 +1093,30 @@ export function ForumPage() {
         commentsCount: 0,
         createdAt: serverTimestamp(),
       });
+
+      // Send real-time @mention alerts to any tagged members
+      const mentioned = extractMentionedProfiles(trimmedContent, profiles, currentUid);
+      mentioned.forEach((m) => {
+        void sendUserNotification({
+          recipientId: m.uid,
+          type: 'mention',
+          title: `${currentName} พูดถึงคุณในโพสต์ใหม่`,
+          body: (trimmedContent || 'แชร์รูปภาพหรือข้อความเสียง').slice(0, 180),
+          targetUrl: `/forum?post=${postRef.id}`,
+        });
+      });
+
       setPostContent('');
       setPostImageUrl(null);
       setPostAudioUrl(null);
-      showToast({ type: 'success', title: 'เผยแพร่โพสต์เรียบร้อยแล้ว' });
+      setMentionPickerOpen(false);
+      showToast({
+        type: 'success',
+        title:
+          mentioned.length > 0
+            ? `เผยแพร่โพสต์และแจ้งเตือน ${mentioned.length} สมาชิกแล้ว`
+            : 'เผยแพร่โพสต์เรียบร้อยแล้ว',
+      });
     } catch (error) {
       showToast({ type: 'error', title: 'ไม่สามารถโพสต์ได้ กรุณาลองใหม่' });
       console.error(error);
@@ -1018,59 +1216,150 @@ export function ForumPage() {
       setAuthModalOpen(true);
       return;
     }
+    if (!firebaseUser?.emailVerified) {
+      showToast({ type: 'error', title: 'กรุณายืนยันอีเมลก่อนเปิดห้องแชท' });
+      return;
+    }
+    if (!target?.uid || target.uid === currentUid) {
+      return;
+    }
+    if (openingConvUid === target.uid) {
+      return;
+    }
+
     const [uidA, uidB] = [currentUid, target.uid].sort();
     const convId = `${uidA}_${uidB}`;
+
+    // Reuse cached conversation immediately if already loaded
+    const existingConv = conversations.find((c) => c.id === convId);
+    if (existingConv) {
+      setActiveConv(existingConv);
+      setTab('messenger');
+      return;
+    }
+
     const convRef = doc(db, 'conversations', convId);
+    setOpeningConvUid(target.uid);
     try {
       const snap = await getDoc(convRef);
-      if (!snap.exists()) {
-        const nameA = uidA === currentUid ? currentName : target.displayName;
-        const nameB = uidB === currentUid ? currentName : target.displayName;
-        await setDoc(convRef, {
-          participantA: uidA,
-          participantB: uidB,
-          participantAName: nameA.slice(0, 120),
-          participantBName: nameB.slice(0, 120),
-          lastMessage: 'เริ่มต้นสนทนา',
-          updatedAt: serverTimestamp(),
+      if (snap.exists()) {
+        setActiveConv({
+          id: snap.id,
+          ...(snap.data() as Omit<ConversationItem, 'id'>),
         });
+      } else {
+        const safeSelfName = (currentName || '').trim() || 'สมาชิก กดแล้วจบ';
+        const safeTargetName = (target.displayName || '').trim() || 'สมาชิก';
+        const nameA = (uidA === currentUid ? safeSelfName : safeTargetName).slice(0, 120);
+        const nameB = (uidB === currentUid ? safeSelfName : safeTargetName).slice(0, 120);
+
+        try {
+          await setDoc(convRef, {
+            participantA: uidA,
+            participantB: uidB,
+            participantAName: nameA,
+            participantBName: nameB,
+            lastMessage: 'เริ่มต้นสนทนา',
+            updatedAt: serverTimestamp(),
+          });
+          setActiveConv({
+            id: convId,
+            participantA: uidA,
+            participantB: uidB,
+            participantAName: nameA,
+            participantBName: nameB,
+            lastMessage: 'เริ่มต้นสนทนา',
+          });
+        } catch (createErr) {
+          // Handle race condition if the peer created the room simultaneously
+          const retrySnap = await getDoc(convRef);
+          if (retrySnap.exists()) {
+            setActiveConv({
+              id: retrySnap.id,
+              ...(retrySnap.data() as Omit<ConversationItem, 'id'>),
+            });
+          } else {
+            throw createErr;
+          }
+        }
       }
-      const latestSnap = await getDoc(convRef);
-      setActiveConv({
-        id: latestSnap.id,
-        ...(latestSnap.data() as Omit<ConversationItem, 'id'>),
-      });
       setTab('messenger');
     } catch (error) {
-      showToast({ type: 'error', title: 'ไม่สามารถเปิดห้องแชทได้' });
-      console.error(error);
+      try {
+        handleFirestoreError(error, OperationType.WRITE, `conversations/${convId}`);
+      } catch {
+        // Logged structured FirestoreErrorInfo
+      }
+      showToast({
+        type: 'error',
+        title: 'ไม่สามารถเปิดห้องแชทได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    } finally {
+      setOpeningConvUid(null);
     }
   };
 
   const handleSendDirectMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUid || !activeConv) return;
+    if (!currentUid || !activeConv || sendingDm) return;
+    if (!firebaseUser?.emailVerified) {
+      showToast({ type: 'error', title: 'กรุณายืนยันอีเมลก่อนส่งข้อความ' });
+      return;
+    }
     if (!dmText.trim() && !dmImageUrl && !dmAudioUrl) return;
     const text = dmText.trim();
     const preview = text || (dmImageUrl ? '[ส่งรูปภาพ]' : '[ส่งข้อความเสียง]');
+    const safeSenderName = ((currentName || '').trim() || 'สมาชิก กดแล้วจบ').slice(0, 120);
+
+    setSendingDm(true);
     try {
       await addDoc(collection(db, 'conversations', activeConv.id, 'messages'), {
         senderId: currentUid,
-        senderName: currentName.slice(0, 120),
+        senderName: safeSenderName,
         text: text.slice(0, 2000),
         ...(dmImageUrl ? { imageUrl: dmImageUrl.slice(0, 512) } : {}),
         ...(dmAudioUrl ? { audioUrl: dmAudioUrl.slice(0, 512) } : {}),
         createdAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'conversations', activeConv.id), {
-        lastMessage: preview.slice(0, 500),
-        updatedAt: serverTimestamp(),
-      });
       setDmText('');
       setDmImageUrl(null);
       setDmAudioUrl(null);
-    } catch {
+      try {
+        await updateDoc(doc(db, 'conversations', activeConv.id), {
+          lastMessage: preview.slice(0, 500),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (updateErr) {
+        console.warn('Conversation lastMessage update error:', updateErr);
+      }
+
+      // Send live Desktop/Mobile notification to the chat recipient
+      const peerUid =
+        activeConv.participantA === currentUid
+          ? activeConv.participantB
+          : activeConv.participantA;
+      if (peerUid && peerUid !== currentUid) {
+        void sendUserNotification({
+          recipientId: peerUid,
+          type: 'dm',
+          title: `ข้อความใหม่จาก ${safeSenderName}`,
+          body: preview.slice(0, 180),
+          targetUrl: `/forum?tab=messenger&conv=${activeConv.id}`,
+        });
+      }
+    } catch (error) {
+      try {
+        handleFirestoreError(
+          error,
+          OperationType.CREATE,
+          `conversations/${activeConv.id}/messages`
+        );
+      } catch {
+        // Logged structured FirestoreErrorInfo
+      }
       showToast({ type: 'error', title: 'ส่งข้อความไม่สำเร็จ' });
+    } finally {
+      setSendingDm(false);
     }
   };
 
@@ -1163,15 +1452,28 @@ export function ForumPage() {
             })}
           </div>
 
-          {selectedContext.type !== 'feed' && (
-            <button
-              onClick={() => setSelectedContext({ type: 'feed' })}
-              className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline inline-flex items-center gap-1"
-            >
-              กำลังดู: {selectedContext.name} · กลับไปฟีดรวม
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {!isDesktopActive && (
+              <button
+                type="button"
+                disabled={requestingPermission}
+                onClick={requestDesktopPermission}
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#2A201B] border border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                <BellRing className="w-3.5 h-3.5 text-orange-500" />
+                {requestingPermission ? 'กำลังขอสิทธิ์...' : 'เปิดแจ้งเตือนบนหน้าจอ'}
+              </button>
+            )}
+            {selectedContext.type !== 'feed' && (
+              <button
+                onClick={() => setSelectedContext({ type: 'feed' })}
+                className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline inline-flex items-center gap-1"
+              >
+                กำลังดู: {selectedContext.name} · กลับไปฟีดรวม
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
@@ -1368,6 +1670,20 @@ export function ForumPage() {
                       อัดเสียงพูด
                     </button>
                   )}
+                  {currentUid && profiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setMentionPickerOpen((v) => !v)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                        mentionPickerOpen
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-orange-50 dark:bg-[#2A201B] hover:bg-orange-100 text-orange-700 dark:text-orange-300'
+                      }`}
+                    >
+                      <AtSign className="w-3.5 h-3.5" />
+                      แท็กสมาชิก
+                    </button>
+                  )}
                 </div>
 
                 <button
@@ -1379,6 +1695,37 @@ export function ForumPage() {
                   {uploadingMedia ? 'กำลังอัปโหลด...' : publishing ? 'กำลังโพสต์...' : 'โพสต์'}
                 </button>
               </div>
+
+              {mentionPickerOpen && profiles.length > 0 && (
+                <div className="pt-2 border-t border-orange-100 dark:border-orange-900/30 space-y-1.5">
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                    แตะชื่อสมาชิกเพื่อ @แท็ก (ระบบจะส่งแจ้งเตือนบนหน้าจอให้ทันที)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                    {profiles.slice(0, 16).map((prof) => {
+                      const label = (prof.displayName || '').trim();
+                      if (!label) return null;
+                      return (
+                        <button
+                          key={prof.uid}
+                          type="button"
+                          onClick={() => {
+                            setPostContent((prev) =>
+                              prev && !prev.endsWith(' ')
+                                ? `${prev} @${label} `
+                                : `${prev}@${label} `
+                            );
+                            setMentionPickerOpen(false);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-[#2A201B] hover:bg-orange-100 dark:hover:bg-orange-950/50 border border-orange-200/70 dark:border-orange-900/40 text-[11px] font-medium text-[#1E1B18] dark:text-orange-100"
+                        >
+                          @{label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </form>
 
             {/* Posts Feed */}
@@ -1401,8 +1748,11 @@ export function ForumPage() {
                     currentName={currentName}
                     currentAvatar={currentAvatar}
                     isAdmin={isAdmin}
+                    profiles={profiles}
+                    highlighted={highlightedPostId === post.id}
                     onRequireAuth={() => setAuthModalOpen(true)}
                     onToast={showToast}
+                    onNotify={sendUserNotification}
                   />
                 ))}
               </div>
@@ -1455,18 +1805,19 @@ export function ForumPage() {
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-orange-200 text-orange-800 text-xs font-bold flex items-center justify-center shrink-0">
-                            {prof.displayName.charAt(0)}
+                            {(prof.displayName || 'ส').charAt(0)}
                           </div>
                         )}
                         <span className="text-xs font-medium text-[#1E1B18] dark:text-orange-50 truncate">
-                          {prof.displayName}
+                          {prof.displayName || 'สมาชิก'}
                         </span>
                       </div>
                       <button
                         onClick={() => startConversationWith(prof)}
-                        className="px-2.5 py-1 rounded-lg bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300 text-[11px] font-semibold shrink-0"
+                        disabled={openingConvUid === prof.uid}
+                        className="px-2.5 py-1 rounded-lg bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300 text-[11px] font-semibold shrink-0 disabled:opacity-60"
                       >
-                        ทักแชท
+                        {openingConvUid === prof.uid ? 'กำลังเปิด...' : 'ทักแชท'}
                       </button>
                     </div>
                   ))}
@@ -1658,12 +2009,27 @@ export function ForumPage() {
                       <button
                         key={prof.uid}
                         onClick={() => startConversationWith(prof)}
-                        className="w-full text-left p-2 rounded-xl hover:bg-orange-50 dark:hover:bg-orange-950/30 flex items-center gap-2.5 text-xs font-medium"
+                        disabled={openingConvUid === prof.uid}
+                        className="w-full text-left p-2 rounded-xl hover:bg-orange-50 dark:hover:bg-orange-950/30 flex items-center justify-between gap-2 text-xs font-medium disabled:opacity-60"
                       >
-                        <div className="w-7 h-7 rounded-full bg-orange-200 text-orange-800 font-bold flex items-center justify-center shrink-0">
-                          {prof.displayName.charAt(0)}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {prof.photoURL ? (
+                            <img
+                              src={prof.photoURL}
+                              alt={prof.displayName || 'สมาชิก'}
+                              referrerPolicy="no-referrer"
+                              className="w-7 h-7 rounded-full object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="w-7 h-7 rounded-full bg-orange-200 text-orange-800 font-bold flex items-center justify-center shrink-0">
+                              {(prof.displayName || 'ส').charAt(0)}
+                            </div>
+                          )}
+                          <span className="truncate">{prof.displayName || 'สมาชิก'}</span>
                         </div>
-                        <span className="truncate">{prof.displayName}</span>
+                        {openingConvUid === prof.uid && (
+                          <span className="text-[10px] text-orange-600 shrink-0">กำลังเปิด...</span>
+                        )}
                       </button>
                     ))
                   )}
@@ -1683,43 +2049,60 @@ export function ForumPage() {
               </div>
             ) : (
               <>
-                <div className="px-5 py-3.5 border-b border-orange-100 dark:border-orange-900/40 font-display font-bold text-sm text-[#1E1B18] dark:text-orange-50">
-                  สนทนากับ{' '}
-                  {activeConv.participantA === currentUid
-                    ? activeConv.participantBName
-                    : activeConv.participantAName}
+                <div className="px-5 py-3.5 border-b border-orange-100 dark:border-orange-900/40 flex items-center justify-between gap-2">
+                  <span className="font-display font-bold text-sm text-[#1E1B18] dark:text-orange-50 truncate">
+                    สนทนากับ{' '}
+                    {activeConv.participantA === currentUid
+                      ? activeConv.participantBName
+                      : activeConv.participantAName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveConv(null)}
+                    className="md:hidden text-xs font-semibold text-orange-600 shrink-0"
+                  >
+                    เปลี่ยนห้อง
+                  </button>
                 </div>
 
                 <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[380px]">
-                  {dmMessages.map((msg) => {
-                    const isMine = msg.senderId === currentUid;
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
-                      >
+                  {dmMessages.length === 0 ? (
+                    <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center text-stone-400 text-xs">
+                      <MessageCircle className="w-8 h-8 text-orange-300 mb-2" />
+                      <p>ยังไม่มีข้อความในห้องนี้ เริ่มต้นพิมพ์ทักทายได้เลย</p>
+                    </div>
+                  ) : (
+                    dmMessages.map((msg) => {
+                      const isMine = msg.senderId === currentUid;
+                      return (
                         <div
-                          className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm space-y-2 ${
-                            isMine
-                              ? 'bg-orange-500 text-white'
-                              : 'bg-orange-50 dark:bg-[#2A201B] text-[#1E1B18] dark:text-stone-100'
-                          }`}
+                          key={msg.id}
+                          className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
                         >
-                          {msg.text && <p className="whitespace-pre-wrap">{msg.text}</p>}
-                          {msg.imageUrl && (
-                            <img
-                              src={msg.imageUrl}
-                              alt="ภาพในแชท"
-                              className="max-h-52 rounded-xl object-contain"
-                            />
-                          )}
-                          {msg.audioUrl && (
-                            <audio controls src={msg.audioUrl} className="w-56 h-8" />
-                          )}
+                          <div
+                            className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm space-y-2 ${
+                              isMine
+                                ? 'bg-orange-500 text-white'
+                                : 'bg-orange-50 dark:bg-[#2A201B] text-[#1E1B18] dark:text-stone-100'
+                            }`}
+                          >
+                            {msg.text && <p className="whitespace-pre-wrap">{msg.text}</p>}
+                            {msg.imageUrl && (
+                              <img
+                                src={msg.imageUrl}
+                                alt="ภาพในแชท"
+                                className="max-h-52 rounded-xl object-contain"
+                              />
+                            )}
+                            {msg.audioUrl && (
+                              <audio controls src={msg.audioUrl} className="w-56 h-8" />
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
+                  <div ref={dmEndRef} />
                 </div>
 
                 {(dmImageUrl || dmAudioUrl) && (
@@ -1788,7 +2171,8 @@ export function ForumPage() {
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold"
+                    disabled={sendingDm || (!dmText.trim() && !dmImageUrl && !dmAudioUrl)}
+                    className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold disabled:opacity-50"
                   >
                     <Send className="w-4 h-4" />
                   </button>
