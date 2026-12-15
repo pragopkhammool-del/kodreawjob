@@ -20,6 +20,7 @@ import {
   Heart,
   Layers,
   LayoutGrid,
+  Loader2,
   MessageCircle,
   Play,
   RefreshCw,
@@ -38,6 +39,7 @@ import {
   ProjectManagementTemplate,
 } from '../data/projectManagementTemplates';
 import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
+import { resolveApiUrl } from '../lib/catalogClient';
 
 export interface ExcelTemplateItem {
   id: string;
@@ -702,6 +704,7 @@ export function ExcelTemplatesLibraryPage() {
   );
   const [selectedPmSubGroup, setSelectedPmSubGroup] = useState<string>('ทั้งหมดในหมวด');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   // Interactive Gantt state
   const [ganttTasks, setGanttTasks] = useState<GanttTask[]>(INITIAL_GANTT_TASKS);
@@ -738,42 +741,44 @@ export function ExcelTemplatesLibraryPage() {
     });
   }, [selectedCategory, selectedPmSubGroup, searchQuery]);
 
-  const handleDownload = (template: ExcelTemplateItem) => {
-    const isWord = template.format?.includes('Word');
+  const handleDownload = async (template: ExcelTemplateItem) => {
+    if (downloadingId) return;
+    const isWord = template.filename.toLowerCase().endsWith('.docx');
     const fileTypeDesc = isWord ? 'Word (.docx)' : 'Excel (.xlsx)';
+    setDownloadingId(template.id);
 
-    showToast({
-      type: 'success',
-      title: `ดาวน์โหลดไฟล์ "${template.title}" สำเร็จ`,
-      description: `กำลังดาวน์โหลดไฟล์ ${fileTypeDesc} ลงในเครื่องของคุณ`,
-    });
+    try {
+      const url = resolveApiUrl(`/api/library-templates/${encodeURIComponent(template.id)}/download`);
+      const res = await fetch(url);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/vnd.openxmlformats-officedocument')) {
+        throw new Error(`HTTP ${res.status}`);
+      }
 
-    const mime = isWord
-      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = template.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
 
-    const blobContent = [
-      `PK\x03\x04\x14\x00\x06\x00\x08\x00\x00\x00!\x00`,
-      `[Kodraewjob Digital Template Header]\n`,
-      `Template ID: ${template.id}\n`,
-      `Title: ${template.title}\n`,
-      `Category: ${template.category}\n`,
-      `SubGroup: ${template.subGroup || 'General'}\n`,
-      `File Name: ${template.filename}\n`,
-      `Recommended For: ${template.recommendedFor || 'All Professionals'}\n`,
-      `Downloads: ${template.downloads}\n`,
-      `Downloaded from: Kodraewjob (กดแล้วจบ) Digital Marketplace\n`,
-    ].join('');
-
-    const blob = new Blob([blobContent], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = template.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+      showToast({
+        type: 'success',
+        title: `ดาวน์โหลด "${template.filename}" สำเร็จ`,
+        description: `ไฟล์ ${fileTypeDesc} พร้อมข้อมูลและสูตรคำนวณเปิดใช้งานใน Microsoft Office / Google Sheets ได้ทันที`,
+      });
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'ไม่สามารถดาวน์โหลดไฟล์ได้',
+        description: 'เกิดข้อผิดพลาดขณะสร้างไฟล์ กรุณาลองกดดาวน์โหลดใหม่อีกครั้ง',
+      });
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const handleTaskProgressChange = (id: string, progress: number) => {
@@ -1290,7 +1295,8 @@ export function ExcelTemplatesLibraryPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {filteredTemplates.map((t) => {
             const isPm = t.category === 'การจัดการโครงการ';
-            const isWord = t.format?.includes('Word');
+            const isWord = t.filename.toLowerCase().endsWith('.docx');
+            const isDownloading = downloadingId === t.id;
 
             return (
               <div
@@ -1374,14 +1380,24 @@ export function ExcelTemplatesLibraryPage() {
                     📥 <span className="tabular-nums">{t.downloads.toLocaleString()}</span> โหลด
                   </span>
                   <button
+                    type="button"
+                    disabled={isDownloading}
                     onClick={() => handleDownload(t)}
-                    className={`px-3 py-1.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow ${
+                    className={`px-3 py-1.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow disabled:opacity-60 ${
                       isPm
                         ? 'bg-emerald-600 hover:bg-emerald-700'
                         : 'bg-orange-500 hover:bg-orange-600'
                     }`}
                   >
-                    <Download className="w-3.5 h-3.5" /> โหลดฟรี ({isWord ? '.docx' : '.xlsx'})
+                    {isDownloading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> กำลังสร้างไฟล์...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-3.5 h-3.5" /> โหลดฟรี ({isWord ? '.docx' : '.xlsx'})
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

@@ -345,7 +345,10 @@ function ArticleDetailView({ article }: { article: ArticleItem }) {
                                 <div className="mt-2 rounded-xl bg-[#1E1B18] text-orange-100 p-3.5 relative">
                                   <div className="flex items-center justify-between mb-1.5">
                                     <span className="text-[11px] font-mono text-stone-400">
-                                      Command / Terminal
+                                      {st.commandLabel ||
+                                        (st.command.trim().startsWith('=')
+                                          ? 'สูตร Excel (คลิกคัดลอกไปวางในเซลล์ได้เลย)'
+                                          : 'Command / Terminal')}
                                     </span>
                                     <button
                                       type="button"
@@ -732,7 +735,7 @@ export function BlogPage({ slug }: BlogPageProps) {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="ค้นหาบทความ (เช่น กองทุนสงเคราะห์, PDF, Windows 11)..."
+                placeholder="ค้นหาบทความหรือสูตร (เช่น ภ.ง.ด.1ก, VLOOKUP, กองทุนสงเคราะห์, PDF)..."
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#1F1815] border border-orange-200 dark:border-orange-900/50 text-xs sm:text-sm text-[#1E1B18] dark:text-orange-50 focus:outline-none focus:border-orange-500"
               />
             </div>

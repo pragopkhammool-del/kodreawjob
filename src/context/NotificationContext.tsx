@@ -24,16 +24,22 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   BRAND_NOTIFY_ICON,
   ensureNotificationServiceWorker,
+  getExistingWebPushSubscription,
   getNotificationCapability,
   isRunningInIframe,
+  isWebPushSupported,
   loadNotificationPrefs,
   NotificationCapabilityStatus,
   NotificationPreferences,
   playNotificationChime,
   saveNotificationPrefs,
   showOsNotification,
+  subscribeNotificationPermissionChanges,
+  subscribeToBrowserWebPush,
+  unsubscribeFromBrowserWebPush,
   updateAppBadgeCount,
 } from '../lib/browserNotifications';
+import { resolveApiUrl } from '../lib/catalogClient';
 import { useApp } from './AppContext';
 
 export type UserNotificationType = 'mention' | 'dm' | 'comment' | 'reaction' | 'update';
@@ -79,27 +85,44 @@ export interface BroadcastAnnouncementInput {
   category?: AnnouncementCategory;
 }
 
+export interface NewPostPushInput {
+  postId: string;
+  authorName: string;
+  content: string;
+  contextName?: string;
+}
+
 interface NotificationContextValue {
   capability: NotificationCapabilityStatus;
   inIframe: boolean;
+  pushSupported: boolean;
+  /** True when this browser/device has an active VAPID background push subscription saved on the server */
+  backgroundPushActive: boolean;
+  syncingPush: boolean;
   prefs: NotificationPreferences;
   notifications: UserNotificationItem[];
   announcements: SiteAnnouncementItem[];
   lastSeenAnnouncementTs: number;
   unreadCount: number;
+  /** True when user has enabled live notifications (in-app banner + sound, plus OS popup if granted) */
+  isAlertEnabled: boolean;
+  /** True when native OS-level Desktop/Mobile notification permission is granted and active */
   isDesktopActive: boolean;
   requestingPermission: boolean;
   requestDesktopPermission: () => Promise<boolean>;
+  recheckPermission: () => Promise<NotificationCapabilityStatus>;
   toggleDesktopEnabled: () => Promise<void>;
   updatePref: <K extends keyof NotificationPreferences>(
     key: K,
     value: NotificationPreferences[K]
   ) => void;
   sendTestNotification: () => Promise<void>;
+  sendDelayedBackgroundTest: (delaySeconds?: number) => Promise<boolean>;
   markNotificationRead: (notifId: string) => Promise<void>;
   markAllRead: () => Promise<void>;
   deleteNotification: (notifId: string) => Promise<void>;
   sendUserNotification: (input: SendUserNotificationInput) => Promise<void>;
+  notifyNewPostPush: (input: NewPostPushInput) => Promise<void>;
   broadcastAnnouncement: (input: BroadcastAnnouncementInput) => Promise<boolean>;
 }
 
@@ -123,22 +146,22 @@ function sanitizeSafeUrl(url?: string): string {
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
-  const { firebaseUser, dbUser, isAdmin, navigate, showToast } = useApp();
+  const { firebaseUser, dbUser, isAdmin, adminToken, getIdToken, navigate, showToast } = useApp();
 
   const [capability, setCapability] = useState<NotificationCapabilityStatus>(() =>
     getNotificationCapability()
   );
   const [inIframe] = useState<boolean>(() => isRunningInIframe());
-  const [prefs, setPrefs] = useState<NotificationPreferences>(() => {
-    const saved = loadNotificationPrefs();
-    // Auto-align if browser permission was revoked externally
-    const cap = getNotificationCapability();
-    if (cap === 'denied' || cap === 'unsupported') {
-      return { ...saved, enabled: false };
-    }
-    return saved;
-  });
+  const [pushSupported] = useState<boolean>(() => isWebPushSupported());
+  const [backgroundPushActive, setBackgroundPushActive] = useState(false);
+  const [syncingPush, setSyncingPush] = useState(false);
+  const [prefs, setPrefs] = useState<NotificationPreferences>(() => loadNotificationPrefs());
   const [requestingPermission, setRequestingPermission] = useState(false);
+
+  const vapidPublicKeyRef = useRef<string | null>(null);
+  const pushEndpointRef = useRef<string | null>(null);
+  const getIdTokenRef = useRef(getIdToken);
+  getIdTokenRef.current = getIdToken;
 
   const [notifications, setNotifications] = useState<UserNotificationItem[]>([]);
   const [announcements, setAnnouncements] = useState<SiteAnnouncementItem[]>([]);
@@ -186,6 +209,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     'สมาชิก กดแล้วจบ';
   const currentAvatar = dbUser?.avatar || firebaseUser?.photoURL || undefined;
 
+  const isAlertEnabled = prefs.enabled;
   const isDesktopActive = prefs.enabled && capability === 'granted';
 
   // Persist prefs
@@ -193,19 +217,128 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     saveNotificationPrefs(prefs);
   }, [prefs]);
 
-  // Register notification service worker when already granted & sync capability on focus
+  const fetchVapidPublicKey = useCallback(async (): Promise<string | null> => {
+    if (vapidPublicKeyRef.current) return vapidPublicKeyRef.current;
+    try {
+      const res = await fetch(resolveApiUrl('/api/push/vapid-public-key'));
+      if (!res.ok) return null;
+      const data = (await res.json()) as { publicKey?: string };
+      if (typeof data.publicKey === 'string' && data.publicKey.length >= 32) {
+        vapidPublicKeyRef.current = data.publicKey;
+        return data.publicKey;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const syncBackgroundPushSubscription = useCallback(
+    async (forceSubscribe = false): Promise<string | null> => {
+      if (!pushSupported) {
+        setBackgroundPushActive(false);
+        return null;
+      }
+      const cap = getNotificationCapability();
+      if (cap !== 'granted') {
+        setBackgroundPushActive(false);
+        return null;
+      }
+      if (!forceSubscribe && !prefsRef.current.enabled) {
+        return null;
+      }
+
+      setSyncingPush(true);
+      try {
+        let sub = await getExistingWebPushSubscription();
+        if (!sub) {
+          const publicKey = await fetchVapidPublicKey();
+          if (!publicKey) return null;
+          sub = await subscribeToBrowserWebPush(publicKey);
+        }
+        if (!sub) {
+          setBackgroundPushActive(false);
+          return null;
+        }
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        const idToken = await getIdTokenRef.current().catch(() => null);
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+
+        const activePrefs = prefsRef.current;
+        const res = await fetch(resolveApiUrl('/api/push/subscribe'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            subscription: sub,
+            prefs: {
+              directMessages: activePrefs.directMessages,
+              mentions: activePrefs.mentions,
+              commentsAndReactions: activePrefs.commentsAndReactions,
+              newPosts: activePrefs.newPosts,
+              siteUpdates: activePrefs.siteUpdates,
+            },
+          }),
+        });
+
+        if (res.ok) {
+          pushEndpointRef.current = sub.endpoint;
+          setBackgroundPushActive(true);
+          return sub.endpoint;
+        }
+        return null;
+      } catch (err) {
+        console.warn('Background push sync error:', err);
+        return null;
+      } finally {
+        setSyncingPush(false);
+      }
+    },
+    [pushSupported, fetchVapidPublicKey]
+  );
+
+  // Automatically keep server-side VAPID subscription synced when granted, signed in, or preferences change
+  useEffect(() => {
+    if (capability === 'granted' && prefs.enabled) {
+      void syncBackgroundPushSubscription(false);
+    } else if (capability !== 'granted') {
+      setBackgroundPushActive(false);
+    }
+  }, [
+    capability,
+    prefs.enabled,
+    prefs.directMessages,
+    prefs.mentions,
+    prefs.commentsAndReactions,
+    prefs.newPosts,
+    prefs.siteUpdates,
+    currentUid,
+    syncBackgroundPushSubscription,
+  ]);
+
+  // Register notification service worker when already granted & sync capability live
   useEffect(() => {
     const syncCap = () => {
       const next = getNotificationCapability();
-      setCapability(next);
+      setCapability((prev) => {
+        if (prev !== 'granted' && next === 'granted') {
+          ensureNotificationServiceWorker().catch(() => {});
+          setPrefs((p) => ({ ...p, enabled: true }));
+        }
+        return next;
+      });
       if (next === 'granted') {
         ensureNotificationServiceWorker().catch(() => {});
       }
     };
     syncCap();
+    const unsubPerm = subscribeNotificationPermissionChanges(syncCap);
     window.addEventListener('focus', syncCap);
     document.addEventListener('visibilitychange', syncCap);
     return () => {
+      unsubPerm();
       window.removeEventListener('focus', syncCap);
       document.removeEventListener('visibilitychange', syncCap);
     };
@@ -236,6 +369,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       icon?: string;
     }) => {
       const activePrefs = prefsRef.current;
+      if (!activePrefs.enabled) return;
+
       const safeUrl = sanitizeSafeUrl(opts.url);
       const isTabHidden =
         typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -244,9 +379,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         playNotificationChime();
       }
 
-      // Show native Desktop / Mobile OS notification when enabled & granted
+      // Show native Desktop / Mobile OS notification when granted
       if (
-        activePrefs.enabled &&
         capabilityRef.current === 'granted' &&
         (isTabHidden || activePrefs.notifyEvenWhenActive)
       ) {
@@ -260,12 +394,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         });
       }
 
-      // Always show in-app toast while tab is open so users see live updates inside iframe or without OS permission
+      // Always show clickable in-app live banner while tab is open (works in every browser & iframe!)
       if (!isTabHidden) {
         showToastRef.current({
           type: 'info',
           title: opts.title,
           description: opts.body,
+          actionUrl: safeUrl,
+          actionLabel: 'เปิดดูทันที →',
         });
       }
     },
@@ -469,43 +605,114 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     updateAppBadgeCount(unreadCount);
   }, [unreadCount]);
 
+  const recheckPermission = useCallback(async (): Promise<NotificationCapabilityStatus> => {
+    const next = getNotificationCapability();
+    setCapability(next);
+    if (next === 'granted') {
+      await ensureNotificationServiceWorker();
+      setPrefs((prev) => ({ ...prev, enabled: true }));
+      const endpoint = await syncBackgroundPushSubscription(true);
+      if (prefsRef.current.sound) {
+        playNotificationChime();
+      }
+      await showOsNotification({
+        title: 'เชื่อมต่อแจ้งเตือนบนหน้าจอสำเร็จ!',
+        body: endpoint
+          ? 'เปิดแจ้งเตือนเบื้องหลังแล้ว — เด้งขึ้นหน้าจอคอม/มือถือได้แม้ปิดลิงก์เว็บ'
+          : 'ตอนนี้เว็บสามารถเด้งเตือนบนหน้าจอคอมพิวเตอร์และมือถือได้แล้วครับ',
+        url: '/forum',
+        tag: 'kodraewjob-rechecked',
+        onClick: (u) => navigateRef.current(u),
+      });
+      showToast({
+        type: 'success',
+        title: endpoint
+          ? 'เปิดแจ้งเตือนเบื้องหลังสำเร็จแล้ว!'
+          : 'เปิดแจ้งเตือนระดับระบบ (OS) สำเร็จแล้ว!',
+        description: endpoint
+          ? 'แจ้งเตือนจะเด้งบนหน้าจอคอมและมือถือได้แม้ปิดหน้าเว็บหรือแท็บแล้ว'
+          : 'แจ้งเตือนจะเด้งบนหน้าจอคอมและมือถือทันทีเมื่อมีอัปเดตใหม่',
+      });
+    } else if (next === 'iframe-blocked') {
+      setPrefs((prev) => ({ ...prev, enabled: true }));
+      showToast({
+        type: 'info',
+        title: 'เปิดแจ้งเตือนบนหน้าเว็บแล้ว',
+        description: 'หากต้องการให้เด้งเตือนนอกเบราว์เซอร์ (แม้ปิดเว็บ) ให้กด "เปิดในแท็บเต็มหน้าจอ" ในเมนูตั้งค่ากระดิ่ง',
+      });
+    } else if (next === 'denied') {
+      setPrefs((prev) => ({ ...prev, enabled: true }));
+      showToast({
+        type: 'info',
+        title: 'เบราว์เซอร์ยังไม่อนุญาตแจ้งเตือนระดับระบบ',
+        description: 'ลองเปลี่ยนสิทธิ์เป็น "อนุญาต" ที่ไอคอนข้างแถบ URL แล้วกดรีเฟรชหน้า (แจ้งเตือนในเว็บยังเปิดทำงานปกติ)',
+      });
+    }
+    return next;
+  }, [showToast, syncBackgroundPushSubscription]);
+
   const requestDesktopPermission = useCallback(async (): Promise<boolean> => {
     const currentCap = getNotificationCapability();
     setCapability(currentCap);
 
-    if (currentCap === 'ios-needs-install') {
+    // Always enable live in-app banner + sound so the user immediately gets screen alerts
+    setPrefs((prev) => ({ ...prev, enabled: true }));
+
+    if (currentCap === 'iframe-blocked') {
+      if (prefsRef.current.sound) playNotificationChime();
       showToast({
-        type: 'info',
-        title: 'วิธีเปิดแจ้งเตือนบน iPhone / iPad',
-        description: 'กดปุ่มแชร์ (Share) → เลือก "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดแอปจากหน้าจอโฮมเพื่ออนุญาตแจ้งเตือน',
+        type: 'success',
+        title: 'เปิดแจ้งเตือนบนหน้าเว็บ + เสียงเตือนแล้ว',
+        description:
+          'หน้าต่างพรีวิวจำกัดแจ้งเตือนระดับ OS · แตะกระดิ่งแล้วกด "เปิดในแท็บเต็มหน้าจอ" เพื่อรับแจ้งเตือนนอกเบราว์เซอร์',
+      });
+      return false;
+    }
+
+    if (currentCap === 'ios-needs-install') {
+      if (prefsRef.current.sound) playNotificationChime();
+      showToast({
+        type: 'success',
+        title: 'เปิดแจ้งเตือนในเว็บแล้ว (iPhone / iPad)',
+        description:
+          'หากต้องการให้เด้งเตือนนอกแอป กดปุ่มแชร์ → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดจากหน้าจอโฮม',
       });
       return false;
     }
 
     if (currentCap === 'unsupported') {
+      if (prefsRef.current.sound) playNotificationChime();
       showToast({
-        type: 'error',
-        title: 'เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนบนหน้าจอ',
-        description: 'ระบบจะยังแจ้งเตือนแบบป๊อปอัปในหน้าเว็บให้ตามปกติครับ',
+        type: 'success',
+        title: 'เปิดแจ้งเตือนแบบป๊อปอัปในหน้าเว็บแล้ว',
+        description: 'เบราว์เซอร์นี้ไม่รองรับแจ้งเตือนนอกจอ แต่ระบบจะเด้งเตือนพร้อมเสียงในหน้าเว็บให้ทันที',
       });
       return false;
     }
 
     if (currentCap === 'denied') {
+      if (prefsRef.current.sound) playNotificationChime();
       showToast({
-        type: 'error',
-        title: 'การแจ้งเตือนถูกปิดกั้นในเบราว์เซอร์',
-        description: 'กรุณากดไอคอนรูปแม่กุญแจข้างแถบ URL แล้วเปลี่ยน "การแจ้งเตือน" เป็น "อนุญาต"',
+        type: 'info',
+        title: 'เปิดแจ้งเตือนในหน้าเว็บ + เสียงเตือนให้แล้ว',
+        description:
+          'หากต้องการเด้งเตือนนอกเบราว์เซอร์ด้วย ให้กดไอคอนตั้งค่าข้างแถบ URL → เปิด "การแจ้งเตือน" เป็น "อนุญาต"',
       });
       return false;
     }
 
     if (currentCap === 'granted') {
       await ensureNotificationServiceWorker();
-      setPrefs((prev) => ({ ...prev, enabled: true }));
+      const endpoint = await syncBackgroundPushSubscription(true);
+      if (prefsRef.current.sound) playNotificationChime();
       showToast({
         type: 'success',
-        title: 'เปิดแจ้งเตือนบนหน้าจอเรียบร้อยแล้ว',
+        title: endpoint
+          ? 'เปิดแจ้งเตือนเบื้องหลังเรียบร้อยแล้ว'
+          : 'เปิดแจ้งเตือนบนหน้าจอเรียบร้อยแล้ว',
+        description: endpoint
+          ? 'รับแจ้งเตือนบนหน้าจอคอมและมือถือได้แม้ปิดหน้าเว็บแล้ว'
+          : undefined,
       });
       return true;
     }
@@ -519,55 +726,69 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (result === 'granted') {
         await ensureNotificationServiceWorker();
         setPrefs((prev) => ({ ...prev, enabled: true }));
+        const endpoint = await syncBackgroundPushSubscription(true);
         if (prefsRef.current.sound) {
           playNotificationChime();
         }
         await showOsNotification({
           title: 'เปิดแจ้งเตือน กดแล้วจบ สำเร็จแล้ว!',
-          body: 'คุณจะได้รับการแจ้งเตือนบนหน้าจอทันทีเมื่อมีแชท การพูดถึง (@แท็ก) หรืออัปเดตใหม่',
+          body: endpoint
+            ? 'พร้อมเด้งเตือนบนหน้าจอคอม/มือถือทั้งตอนเปิดและปิดหน้าเว็บครับ'
+            : 'คุณจะได้รับการแจ้งเตือนบนหน้าจอทันทีเมื่อมีแชท การพูดถึง (@แท็ก) หรืออัปเดตใหม่',
           url: '/forum',
           tag: 'kodraewjob-welcome',
           onClick: (u) => navigateRef.current(u),
         });
         showToast({
           type: 'success',
-          title: 'เปิดแจ้งเตือนบนหน้าจอสำเร็จแล้ว',
-          description: 'รองรับทั้งคอมพิวเตอร์และมือถือ',
+          title: endpoint
+            ? 'เปิดแจ้งเตือนเบื้องหลังสำเร็จแล้ว'
+            : 'เปิดแจ้งเตือนบนหน้าจอสำเร็จแล้ว',
+          description: endpoint
+            ? 'เด้งเตือนบนคอมและมือถือได้แม้ปิดแท็บ/ลิงก์เว็บ'
+            : 'รองรับทั้งคอมพิวเตอร์และมือถือ',
         });
         return true;
       }
 
-      if (result === 'denied') {
-        setPrefs((prev) => ({ ...prev, enabled: false }));
-        showToast({
-          type: 'error',
-          title: inIframe
-            ? 'หน้าต่างพรีวิวไม่อนุญาตป๊อปอัปแจ้งเตือนของระบบ'
-            : 'คุณปฏิเสธสิทธิ์การแจ้งเตือน',
-          description: inIframe
-            ? 'กรุณาเปิดเว็บไซต์ในแท็บเบราว์เซอร์เต็มหน้าจอเพื่อกดอนุญาตการแจ้งเตือน OS ครับ'
-            : 'สามารถเปิดใหม่ได้จากปุ่มแม่กุญแจข้างแถบ URL ของเบราว์เซอร์',
-        });
-        return false;
-      }
-
-      return false;
-    } catch {
+      // Keep in-app alerts ON even if OS prompt was dismissed/blocked
+      setPrefs((prev) => ({ ...prev, enabled: true }));
       showToast({
         type: 'info',
-        title: 'ไม่สามารถขอสิทธิ์แจ้งเตือนในหน้าต่างนี้ได้',
-        description: 'แนะนำให้เปิดเว็บในแท็บใหม่เต็มหน้าจอ (ระบบยังแจ้งเตือนในเว็บให้ตามปกติ)',
+        title: 'เปิดแจ้งเตือนในหน้าเว็บให้แล้ว',
+        description: inIframe
+          ? 'เปิดเว็บในแท็บเต็มหน้าจอครั้งเดียวเพื่ออนุญาตแจ้งเตือนนอกเว็บ (แม้ปิดแท็บ)'
+          : 'คุณสามารถอนุญาตแจ้งเตือนระดับระบบเพิ่มเติมได้ทุกเมื่อในเมนูตั้งค่าข้างแถบ URL',
+      });
+      return false;
+    } catch {
+      setPrefs((prev) => ({ ...prev, enabled: true }));
+      showToast({
+        type: 'info',
+        title: 'เปิดแจ้งเตือนในหน้าเว็บให้แล้ว',
+        description: 'เปิดเว็บในแท็บเต็มหน้าจอหากต้องการรับแจ้งเตือนระดับระบบ (OS)',
       });
       return false;
     } finally {
       setRequestingPermission(false);
     }
-  }, [inIframe, showToast]);
+  }, [inIframe, showToast, syncBackgroundPushSubscription]);
 
   const toggleDesktopEnabled = useCallback(async () => {
-    if (prefsRef.current.enabled && capabilityRef.current === 'granted') {
+    if (prefsRef.current.enabled) {
       setPrefs((prev) => ({ ...prev, enabled: false }));
-      showToast({ type: 'info', title: 'ปิดการแจ้งเตือนบนหน้าจอชั่วคราวแล้ว' });
+      const removedEndpoint =
+        (await unsubscribeFromBrowserWebPush()) || pushEndpointRef.current;
+      pushEndpointRef.current = null;
+      setBackgroundPushActive(false);
+      if (removedEndpoint) {
+        void fetch(resolveApiUrl('/api/push/unsubscribe'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: removedEndpoint }),
+        }).catch(() => {});
+      }
+      showToast({ type: 'info', title: 'ปิดการแจ้งเตือน (รวมเบื้องหลัง) แล้ว' });
       return;
     }
     await requestDesktopPermission();
@@ -589,6 +810,33 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     setCapability(cap);
 
     if (cap === 'granted') {
+      // Prefer real server-initiated background Web Push when subscribed
+      const endpoint = pushEndpointRef.current || (await syncBackgroundPushSubscription(true));
+      if (endpoint) {
+        try {
+          const res = await fetch(resolveApiUrl('/api/push/test'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint, delaySeconds: 0 }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { ok?: boolean };
+            if (data.ok) {
+              showToast({
+                type: 'success',
+                title: 'ส่งแจ้งเตือนทดสอบผ่านระบบเบื้องหลังแล้ว',
+                description: 'แจ้งเตือนจะเด้งบนหน้าจอคอม/มือถือทั้งตอนเปิดและปิดเว็บครับ',
+                actionUrl: '/forum',
+                actionLabel: 'ไปที่ฟอรั่ม →',
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fall back gracefully to local Service Worker / OS Notification
+        }
+      }
+
       const sent = await showOsNotification({
         title: 'ทดสอบแจ้งเตือน กดแล้วจบ',
         body: 'ระบบแจ้งเตือนบนหน้าจอทำงานปกติ! หากมีข้อความใหม่หรือ @แท็ก จะเด้งเตือนทันที',
@@ -600,7 +848,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         showToast({
           type: 'success',
           title: 'ส่งการแจ้งเตือนทดสอบบนหน้าจอแล้ว',
-          description: 'ตรวจสอบแถบแจ้งเตือนของคอมพิวเตอร์หรือมือถือได้เลยครับ',
+          description: 'แจ้งเตือนเด้งขึ้นทั้งบนระบบ (OS) และในหน้าเว็บพร้อมใช้งานครับ',
+          actionUrl: '/forum',
+          actionLabel: 'ไปที่ฟอรั่ม →',
         });
         return;
       }
@@ -611,18 +861,77 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (granted) return;
     }
 
-    // Fallback in-app toast preview
+    // Smooth clickable in-app live alert preview
+    setPrefs((prev) => ({ ...prev, enabled: true }));
     showToast({
       type: 'info',
-      title: 'ตัวอย่างแจ้งเตือนในหน้าเว็บ (กดแล้วจบ)',
+      title: 'ตัวอย่างแจ้งเตือนสด · กดแล้วจบ',
       description:
-        cap === 'ios-needs-install'
-          ? 'เพิ่มเว็บลงหน้าจอโฮมบน iPhone/iPad เพื่อรับแจ้งเตือนนอกเบราว์เซอร์'
-          : inIframe
-            ? 'เปิดเว็บในแท็บเบราว์เซอร์เต็มหน้าจอเพื่อรับการแจ้งเตือนระดับ OS'
-            : 'อนุญาตสิทธิ์แจ้งเตือนในเบราว์เซอร์เพื่อให้เด้งเตือนบนหน้าจอ OS',
+        cap === 'iframe-blocked'
+          ? 'แจ้งเตือนในเว็บ + เสียงทำงานปกติ! (เปิดแท็บเต็มหน้าจอเพื่ออนุญาตแจ้งเตือนแม้ปิดเว็บ)'
+          : cap === 'ios-needs-install'
+            ? 'แจ้งเตือนในเว็บทำงานปกติ! (เพิ่มลงหน้าจอโฮมบน iPhone/iPad เพื่อรับแจ้งเตือนนอกแอป)'
+            : 'แจ้งเตือนในเว็บ + เสียงทำงานปกติ! แตะที่นี่เพื่อทดลองเปิดหน้าฟอรั่ม',
+      actionUrl: '/forum',
+      actionLabel: 'ทดลองเปิดฟอรั่ม →',
     });
-  }, [inIframe, requestDesktopPermission, showToast]);
+  }, [requestDesktopPermission, showToast, syncBackgroundPushSubscription]);
+
+  const sendDelayedBackgroundTest = useCallback(
+    async (delaySeconds = 5): Promise<boolean> => {
+      const clamped = Math.max(1, Math.min(10, Math.floor(delaySeconds)));
+      let cap = getNotificationCapability();
+      if (cap === 'default') {
+        const granted = await requestDesktopPermission();
+        if (!granted) return false;
+        cap = getNotificationCapability();
+      }
+      if (cap !== 'granted') {
+        showToast({
+          type: 'info',
+          title: 'ต้องอนุญาตแจ้งเตือนในแท็บเต็มหน้าจอก่อน',
+          description: 'กดเปิดในแท็บเต็มหน้าจอแล้วอนุญาต 1 ครั้ง เพื่อรับแจ้งเตือนตอนปิดเว็บ',
+        });
+        return false;
+      }
+
+      const endpoint = (await syncBackgroundPushSubscription(true)) || pushEndpointRef.current;
+      if (!endpoint) {
+        showToast({
+          type: 'error',
+          title: 'ยังไม่สามารถเชื่อมต่อระบบ Push เบื้องหลังได้',
+          description: 'กรุณาลองรีเฟรชหน้าเว็บในแท็บเต็มหน้าจอแล้วลองอีกครั้ง',
+        });
+        return false;
+      }
+
+      try {
+        const res = await fetch(resolveApiUrl('/api/push/test'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint, delaySeconds: clamped }),
+        });
+        if (!res.ok) {
+          showToast({
+            type: 'error',
+            title: 'ตั้งเวลาส่งแจ้งเตือนทดสอบไม่สำเร็จ',
+            description: 'กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+          });
+          return false;
+        }
+        showToast({
+          type: 'success',
+          title: `จะส่งแจ้งเตือนใน ${clamped} วินาที!`,
+          description: 'ลองพับหน้าจอหรือปิดแท็บเว็บนี้ตอนนี้ได้เลย เพื่อดูการเด้งเตือนแบบปิดเว็บ',
+        });
+        return true;
+      } catch {
+        showToast({ type: 'error', title: 'เชื่อมต่อเซิร์ฟเวอร์แจ้งเตือนไม่สำเร็จ' });
+        return false;
+      }
+    },
+    [requestDesktopPermission, showToast, syncBackgroundPushSubscription]
+  );
 
   const markNotificationRead = useCallback(
     async (notifId: string) => {
@@ -678,7 +987,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const safeUrl = sanitizeSafeUrl(input.targetUrl);
 
       try {
-        await addDoc(collection(db, 'notifications'), {
+        const docRef = await addDoc(collection(db, 'notifications'), {
           recipientId: recipientId.slice(0, 128),
           senderId: currentUid.slice(0, 128),
           senderName: safeSenderName,
@@ -690,12 +999,68 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           isRead: false,
           createdAt: serverTimestamp(),
         });
+
+        // Fire-and-forget real background Web Push (shared tag prevents OS duplicate when tab is open)
+        void (async () => {
+          const idToken = await getIdTokenRef.current().catch(() => null);
+          if (!idToken) return;
+          await fetch(resolveApiUrl('/api/push/notify'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              mode: 'user',
+              recipientUid: recipientId.slice(0, 128),
+              type: input.type,
+              title: safeTitle,
+              body: safeBody,
+              url: safeUrl,
+              tag: `notif-${docRef.id}`,
+            }),
+          });
+        })().catch(() => {});
       } catch (err) {
         // Non-blocking: never interrupt chat/posting if notification write fails
         console.warn('Notification dispatch error:', err);
       }
     },
     [currentUid, firebaseUser?.emailVerified, currentName, currentAvatar]
+  );
+
+  const notifyNewPostPush = useCallback(
+    async (input: NewPostPushInput) => {
+      if (!currentUid || !firebaseUser?.emailVerified) return;
+      const postId = (input.postId || '').trim();
+      if (!postId) return;
+
+      const author = ((input.authorName || '').trim() || 'สมาชิก').slice(0, 80);
+      const scopeLabel = input.contextName ? `ใน ${input.contextName.slice(0, 60)}` : 'ในฟอรั่มชุมชน';
+      const preview = (input.content || '').trim() || 'แชร์รูปภาพหรือข้อความเสียงใหม่';
+
+      try {
+        const idToken = await getIdTokenRef.current().catch(() => null);
+        if (!idToken) return;
+        await fetch(resolveApiUrl('/api/push/notify'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            mode: 'new_post',
+            title: `${author} โพสต์ใหม่${scopeLabel}`,
+            body: preview.slice(0, 180),
+            url: `/forum?post=${postId}`,
+            tag: `post-${postId}`,
+          }),
+        });
+      } catch {
+        // Non-blocking background push
+      }
+    },
+    [currentUid, firebaseUser?.emailVerified]
   );
 
   const broadcastAnnouncement = useCallback(
@@ -714,7 +1079,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const safeAuthor = ((currentName || '').trim() || 'Admin กดแล้วจบ').slice(0, 120);
 
       try {
-        await addDoc(collection(db, 'announcements'), {
+        const annRef = await addDoc(collection(db, 'announcements'), {
           authorId: currentUid.slice(0, 128),
           authorName: safeAuthor,
           title,
@@ -723,10 +1088,30 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           category: input.category || 'feature',
           createdAt: serverTimestamp(),
         });
+
+        // Fire-and-forget background Web Push broadcast to all subscribed PCs/phones (even with tab closed)
+        void (async () => {
+          const bearer = (await getIdTokenRef.current().catch(() => null)) || adminToken;
+          if (!bearer) return;
+          await fetch(resolveApiUrl('/api/push/broadcast'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${bearer}`,
+            },
+            body: JSON.stringify({
+              title,
+              body,
+              url: safeUrl,
+              tag: `ann-${annRef.id}`,
+            }),
+          });
+        })().catch(() => {});
+
         showToast({
           type: 'success',
           title: 'ส่งประกาศแจ้งเตือนทุกคนเรียบร้อยแล้ว',
-          description: 'สมาชิกที่เปิดแจ้งเตือนจะได้รับป๊อปอัปบนหน้าจอทันที',
+          description: 'ส่งถึงสมาชิกที่เปิดแจ้งเตือนทั้งตอนเปิดและปิดหน้าเว็บแล้ว',
         });
         return true;
       } catch (err) {
@@ -739,48 +1124,62 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         return false;
       }
     },
-    [currentUid, isAdmin, firebaseUser?.emailVerified, currentName, showToast]
+    [currentUid, isAdmin, firebaseUser?.emailVerified, currentName, adminToken, showToast]
   );
 
   const value = useMemo<NotificationContextValue>(
     () => ({
       capability,
       inIframe,
+      pushSupported,
+      backgroundPushActive,
+      syncingPush,
       prefs,
       notifications,
       announcements,
       lastSeenAnnouncementTs,
       unreadCount,
+      isAlertEnabled,
       isDesktopActive,
       requestingPermission,
       requestDesktopPermission,
+      recheckPermission,
       toggleDesktopEnabled,
       updatePref,
       sendTestNotification,
+      sendDelayedBackgroundTest,
       markNotificationRead,
       markAllRead,
       deleteNotification,
       sendUserNotification,
+      notifyNewPostPush,
       broadcastAnnouncement,
     }),
     [
       capability,
       inIframe,
+      pushSupported,
+      backgroundPushActive,
+      syncingPush,
       prefs,
       notifications,
       announcements,
       lastSeenAnnouncementTs,
       unreadCount,
+      isAlertEnabled,
       isDesktopActive,
       requestingPermission,
       requestDesktopPermission,
+      recheckPermission,
       toggleDesktopEnabled,
       updatePref,
       sendTestNotification,
+      sendDelayedBackgroundTest,
       markNotificationRead,
       markAllRead,
       deleteNotification,
       sendUserNotification,
+      notifyNewPostPush,
       broadcastAnnouncement,
     ]
   );

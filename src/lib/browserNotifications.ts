@@ -11,6 +11,7 @@ export type NotificationCapabilityStatus =
   | 'granted'
   | 'default'
   | 'denied'
+  | 'iframe-blocked'
   | 'ios-needs-install'
   | 'unsupported';
 
@@ -26,7 +27,7 @@ export interface NotificationPreferences {
 }
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
-  enabled: false,
+  enabled: true,
   sound: true,
   mentions: true,
   directMessages: true,
@@ -79,10 +80,50 @@ export function getNotificationCapability(): NotificationCapabilityStatus {
     return 'ios-needs-install';
   }
   const perm = Notification.permission;
-  if (perm === 'granted' || perm === 'denied' || perm === 'default') {
+  if (perm === 'granted') {
+    return 'granted';
+  }
+  // Modern browsers (Chrome/Edge) automatically report Notification.permission === 'denied'
+  // inside cross-origin iframes (such as embedded preview frames) even if the user never blocked it.
+  if (isRunningInIframe()) {
+    return 'iframe-blocked';
+  }
+  if (perm === 'denied' || perm === 'default') {
     return perm;
   }
   return 'unsupported';
+}
+
+/**
+ * Listens for live changes to browser notification permission (via Permissions API)
+ * so toggling Allow in Chrome/Edge/Firefox address bar updates UI immediately without reload.
+ */
+export function subscribeNotificationPermissionChanges(onChange: () => void): () => void {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return () => {};
+  }
+  let statusObj: PermissionStatus | null = null;
+  let active = true;
+
+  navigator.permissions
+    .query({ name: 'notifications' as PermissionName })
+    .then((status) => {
+      if (!active) return;
+      statusObj = status;
+      status.onchange = () => {
+        if (active) onChange();
+      };
+    })
+    .catch(() => {
+      // Safari / restricted contexts may not support querying 'notifications'
+    });
+
+  return () => {
+    active = false;
+    if (statusObj) {
+      statusObj.onchange = null;
+    }
+  };
 }
 
 export function loadNotificationPrefs(): NotificationPreferences {
@@ -108,7 +149,8 @@ export function saveNotificationPrefs(prefs: NotificationPreferences): void {
 }
 
 /**
- * Registers /sw-notify.js for reliable desktop & mobile notification display + click navigation.
+ * Registers /sw-notify.js for reliable desktop & mobile notification display + click navigation
+ * and background Web Push delivery even when the tab/link is closed.
  */
 export async function ensureNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
@@ -126,6 +168,103 @@ export async function ensureNotificationServiceWorker(): Promise<ServiceWorkerRe
     const reg = await navigator.serviceWorker.register('/sw-notify.js', { scope: '/' });
     cachedSwRegistration = reg;
     return reg;
+  } catch {
+    return null;
+  }
+}
+
+export function isWebPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export interface SerializedPushSubscription {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
+function serializePushSub(sub: PushSubscription): SerializedPushSubscription | null {
+  const json = sub.toJSON();
+  const endpoint = json.endpoint || sub.endpoint;
+  const p256dh = json.keys?.p256dh || '';
+  const auth = json.keys?.auth || '';
+  if (!endpoint || !p256dh || !auth) return null;
+  return { endpoint, keys: { p256dh, auth } };
+}
+
+export async function getExistingWebPushSubscription(): Promise<SerializedPushSubscription | null> {
+  if (!isWebPushSupported()) return null;
+  try {
+    const reg = await ensureNotificationServiceWorker();
+    if (!reg || !reg.pushManager) return null;
+    const sub = await reg.pushManager.getSubscription();
+    return sub ? serializePushSub(sub) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribeToBrowserWebPush(
+  vapidPublicKey: string
+): Promise<SerializedPushSubscription | null> {
+  if (!isWebPushSupported() || Notification.permission !== 'granted') {
+    return null;
+  }
+  try {
+    const reg = await ensureNotificationServiceWorker();
+    if (!reg || !reg.pushManager) return null;
+
+    // Wait briefly for the service worker to activate if still installing
+    if (!reg.active) {
+      await navigator.serviceWorker.ready.catch(() => {});
+    }
+
+    const existing = await reg.pushManager.getSubscription();
+    if (existing) {
+      const serialized = serializePushSub(existing);
+      if (serialized) return serialized;
+    }
+
+    const fresh = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    });
+    return serializePushSub(fresh);
+  } catch (err) {
+    console.warn('Browser PushManager subscribe error:', err);
+    return null;
+  }
+}
+
+export async function unsubscribeFromBrowserWebPush(): Promise<string | null> {
+  if (!isWebPushSupported()) return null;
+  try {
+    const reg = await ensureNotificationServiceWorker();
+    if (!reg || !reg.pushManager) return null;
+    const existing = await reg.pushManager.getSubscription();
+    if (!existing) return null;
+    const endpoint = existing.endpoint;
+    await existing.unsubscribe().catch(() => {});
+    return endpoint;
   } catch {
     return null;
   }

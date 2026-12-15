@@ -41,6 +41,7 @@ import {
   generateAdminSalesReportBuffer,
   generateProductWorkbookBuffer,
 } from './src/services/excelGenerator.ts';
+import { generateLibraryTemplateBuffer } from './src/services/libraryExcelGenerator.ts';
 import {
   generateCustomPayrollTaxWorkbook,
   generateExpatGrossUpWorkbook,
@@ -59,6 +60,7 @@ import {
 } from './src/services/gemini.ts';
 import { generatePromptPayQrDataUrl } from './src/services/promptpay.ts';
 import { createErpRouter } from './src/routes/erpRouter.ts';
+import { createPushRouter } from './src/routes/pushRouter.ts';
 
 const PORT = 3000;
 const STORAGE_ROOT = path.resolve(process.cwd(), 'storage');
@@ -205,6 +207,9 @@ async function startServer() {
 
   // 20-System SaaS Business ERP + VBA Download Routes
   app.use(createErpRouter());
+
+  // Background Desktop & Mobile Web Push (VAPID) Routes
+  app.use('/api/push', createPushRouter());
 
   // Unique Website Visitor Counter (no increment on page refresh)
   app.post('/api/analytics/visit', async (req, res) => {
@@ -1592,6 +1597,33 @@ async function startServer() {
     } catch (error) {
       console.error('Article file download failed:', error);
       res.status(500).json({ error: 'ไม่สามารถดาวน์โหลดไฟล์เอกสารได้ในขณะนี้' });
+    }
+  });
+
+  // Free Excel (.xlsx) & Word (.docx) Library Template download (121 genuine OOXML files)
+  app.get('/api/library-templates/:id/download', async (req, res) => {
+    try {
+      const rawId = String(req.params.id || '').trim().toLowerCase();
+      if (!/^[a-z0-9-]{2,40}$/.test(rawId)) {
+        return res.status(400).json({ error: 'รหัสเทมเพลตไม่ถูกต้อง' });
+      }
+
+      const generated = await generateLibraryTemplateBuffer(rawId);
+      if (!generated) {
+        return res.status(404).json({ error: 'ไม่พบเทมเพลตที่ร้องขอ' });
+      }
+
+      const safeFilename = generated.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const buf = Buffer.from(generated.buffer);
+      res.setHeader('Content-Type', generated.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(buf);
+    } catch (error) {
+      console.error('Library template download failed:', error);
+      res.status(500).json({ error: 'ไม่สามารถสร้างไฟล์เทมเพลตได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง' });
     }
   });
 

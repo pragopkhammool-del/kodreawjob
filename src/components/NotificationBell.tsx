@@ -4,13 +4,19 @@ import {
   Bell,
   BellOff,
   BellRing,
+  Check,
   CheckCheck,
+  Clock,
+  Copy,
+  ExternalLink,
   Heart,
   Megaphone,
   MessageCircle,
   MessageSquare,
+  RefreshCw,
   Send,
   Settings,
+  SlidersHorizontal,
   Smartphone,
   Trash2,
   Volume2,
@@ -23,6 +29,12 @@ import {
   useNotifications,
   UserNotificationType,
 } from '../context/NotificationContext';
+
+export const OPEN_NOTIFY_SETTINGS_EVENT = 'kodraewjob:open-notify-settings';
+
+export function openNotificationSettingsPanel() {
+  window.dispatchEvent(new CustomEvent(OPEN_NOTIFY_SETTINGS_EVENT));
+}
 
 type PanelTab = 'inbox' | 'settings';
 
@@ -66,18 +78,22 @@ export function NotificationBell() {
   const { firebaseUser, isAdmin, navigate, setAuthModalOpen } = useApp();
   const {
     capability,
-    inIframe,
+    backgroundPushActive,
+    syncingPush,
     prefs,
     notifications,
     announcements,
     lastSeenAnnouncementTs,
     unreadCount,
+    isAlertEnabled,
     isDesktopActive,
     requestingPermission,
     requestDesktopPermission,
+    recheckPermission,
     toggleDesktopEnabled,
     updatePref,
     sendTestNotification,
+    sendDelayedBackgroundTest,
     markNotificationRead,
     markAllRead,
     deleteNotification,
@@ -86,6 +102,9 @@ export function NotificationBell() {
 
   const [open, setOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab>('inbox');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
+  const [schedulingDelayedTest, setSchedulingDelayedTest] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
@@ -94,6 +113,18 @@ export function NotificationBell() {
   const [sendingAnn, setSendingAnn] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const currentPageUrl =
+    typeof window !== 'undefined' ? window.location.href : 'https://kodraewjob.app';
+
+  // Allow other pages (e.g. ForumPage) to open the notification settings panel directly
+  useEffect(() => {
+    const handler = () => {
+      setPanelTab('settings');
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_NOTIFY_SETTINGS_EVENT, handler);
+    return () => window.removeEventListener(OPEN_NOTIFY_SETTINGS_EVENT, handler);
+  }, []);
 
   // Close popover when clicking outside or pressing Escape
   useEffect(() => {
@@ -240,9 +271,13 @@ export function NotificationBell() {
         aria-label="ศูนย์การแจ้งเตือนและตั้งค่าแจ้งเตือนบนหน้าจอ"
         aria-expanded={open}
         title={
-          isDesktopActive
-            ? 'แจ้งเตือนบนหน้าจอเปิดอยู่'
-            : 'เปิดแจ้งเตือนบนหน้าจอ (คอม/มือถือ)'
+          backgroundPushActive && isDesktopActive
+            ? 'แจ้งเตือนเบื้องหลังเปิดอยู่ (เด้งเตือนแม้ปิดหน้าเว็บ)'
+            : isDesktopActive
+              ? 'แจ้งเตือนบนหน้าจอ (OS + ในเว็บ) เปิดอยู่'
+              : isAlertEnabled
+                ? 'แจ้งเตือนบนหน้าเว็บเปิดอยู่ · แตะเพื่อตั้งค่า'
+                : 'เปิดแจ้งเตือนบนหน้าจอ (คอม/มือถือ)'
         }
         className={`relative min-w-[38px] min-h-[38px] p-2 rounded-xl transition-colors flex items-center justify-center ${
           open
@@ -250,12 +285,10 @@ export function NotificationBell() {
             : 'text-stone-600 dark:text-stone-300 hover:bg-orange-100 dark:hover:bg-orange-950/50'
         }`}
       >
-        {isDesktopActive ? (
+        {isAlertEnabled ? (
           <BellRing className="w-4 h-4 sm:w-5 sm:h-5 text-orange-600 dark:text-orange-400" />
-        ) : capability === 'denied' ? (
-          <BellOff className="w-4 h-4 sm:w-5 sm:h-5 text-stone-400" />
         ) : (
-          <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+          <BellOff className="w-4 h-4 sm:w-5 sm:h-5 text-stone-400" />
         )}
         {unreadCount > 0 && (
           <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-[#FFF7ED] dark:ring-[#14100E]">
@@ -343,25 +376,53 @@ export function NotificationBell() {
               </div>
             </div>
 
-            {/* Quick Enable Banner (shown in inbox when desktop notifications are not yet active) */}
+            {/* Quick Enable Banner (shown in inbox when OS notification is not yet granted) */}
             {panelTab === 'inbox' && !isDesktopActive && (
               <div className="px-4 py-3 bg-orange-50/90 dark:bg-orange-950/30 border-b border-orange-100 dark:border-orange-900/40 flex items-center justify-between gap-3 shrink-0">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-[#1E1B18] dark:text-orange-50">
-                    เปิดแจ้งเตือนบนหน้าจอคอม &amp; มือถือ
+                    {capability === 'iframe-blocked'
+                      ? 'แจ้งเตือนในเว็บเปิดอยู่'
+                      : capability === 'denied'
+                        ? 'แจ้งเตือนในเว็บเปิดอยู่'
+                        : 'เปิดแจ้งเตือนบนหน้าจอคอม & มือถือ'}
                   </p>
                   <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-snug">
-                    เด้งเตือนทันทีเมื่อมีคน @แท็ก ทักแชท หรืออัปเดตใหม่
+                    {capability === 'iframe-blocked'
+                      ? 'เปิดแท็บเต็มจอ 1 ครั้งเพื่ออนุญาต แล้วจะเด้งเตือนได้แม้ปิดลิงก์เว็บ'
+                      : capability === 'denied'
+                        ? 'แตะดูวิธีอนุญาตแจ้งเตือนนอกเบราว์เซอร์ (OS)'
+                        : 'อนุญาตครั้งเดียว เด้งเตือนได้ทั้งตอนเปิดและปิดหน้าเว็บ'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={requestingPermission}
-                  onClick={requestDesktopPermission}
-                  className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold shrink-0 disabled:opacity-60"
-                >
-                  {requestingPermission ? 'กำลังขอ...' : 'เปิดเลย'}
-                </button>
+                {capability === 'iframe-blocked' ? (
+                  <a
+                    href={currentPageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    แท็บเต็มจอ
+                  </a>
+                ) : capability === 'denied' ? (
+                  <button
+                    type="button"
+                    onClick={() => setPanelTab('settings')}
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#2A201B] border border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300 text-[11px] font-bold shrink-0"
+                  >
+                    ดูวิธีเปิด
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={requestingPermission}
+                    onClick={requestDesktopPermission}
+                    className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold shrink-0 disabled:opacity-60"
+                  >
+                    {requestingPermission ? 'กำลังขอ...' : 'เปิดเลย'}
+                  </button>
+                )}
               </div>
             )}
 
@@ -560,35 +621,35 @@ export function NotificationBell() {
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <p className="font-display font-bold text-xs text-[#1E1B18] dark:text-orange-50">
-                          แจ้งเตือนบนหน้าจอ (Notify on Desktop / Mobile)
+                          แจ้งเตือนบนหน้าจอ (คอม &amp; มือถือ)
                         </p>
                         <p className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5">
-                          {isDesktopActive
-                            ? 'เปิดใช้งานอยู่ · แจ้งเตือนจะเด้งบนหน้าจอทันที'
-                            : capability === 'denied'
-                              ? 'เบราว์เซอร์บล็อกสิทธิ์อยู่ (แก้ที่รูปแม่กุญแจข้าง URL)'
-                              : capability === 'ios-needs-install'
-                                ? 'iPhone/iPad: เพิ่มลงหน้าจอโฮมเพื่อเปิดแจ้งเตือน'
-                                : capability === 'unsupported'
-                                  ? 'ไม่รองรับ OS Notify (ใช้ป๊อปอัปในหน้าเว็บแทน)'
-                                  : 'กดเปิดเพื่อรับแจ้งเตือนแบบเรียลไทม์'}
+                          {!isAlertEnabled
+                            ? 'ปิดการแจ้งเตือนชั่วคราว · กดสวิตช์เพื่อเปิด'
+                            : syncingPush
+                              ? 'กำลังเชื่อมต่อระบบแจ้งเตือนเบื้องหลัง...'
+                              : isDesktopActive && backgroundPushActive
+                                ? 'เปิดแจ้งเตือนเบื้องหลังแล้ว · เด้งขึ้นหน้าจอคอม/มือถือแม้ปิดลิงก์เว็บ'
+                                : isDesktopActive
+                                  ? 'เปิดแจ้งเตือนระดับเครื่อง (OS) และในเว็บแล้ว'
+                                  : 'แจ้งเตือนในเว็บ + เสียง เปิดทำงานอยู่'}
                         </p>
                       </div>
                       <button
                         type="button"
                         role="switch"
-                        aria-checked={isDesktopActive}
+                        aria-checked={isAlertEnabled}
                         disabled={requestingPermission}
                         onClick={toggleDesktopEnabled}
                         className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
-                          isDesktopActive
+                          isAlertEnabled
                             ? 'bg-emerald-500'
                             : 'bg-stone-300 dark:bg-stone-700'
                         }`}
                       >
                         <span
                           className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                            isDesktopActive ? 'translate-x-5' : 'translate-x-0'
+                            isAlertEnabled ? 'translate-x-5' : 'translate-x-0'
                           }`}
                         />
                       </button>
@@ -600,7 +661,7 @@ export function NotificationBell() {
                         onClick={sendTestNotification}
                         className="flex-1 py-2 px-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition-colors"
                       >
-                        ทดสอบแจ้งเตือนบนหน้าจอ
+                        ทดสอบแจ้งเตือน
                       </button>
                       <button
                         type="button"
@@ -626,20 +687,143 @@ export function NotificationBell() {
                       </button>
                     </div>
 
-                    {capability === 'ios-needs-install' && (
-                      <div className="rounded-lg bg-white dark:bg-[#1F1815] p-2.5 text-[11px] text-stone-600 dark:text-stone-300 flex items-start gap-2 border border-orange-200/70 dark:border-orange-900/40">
-                        <Smartphone className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
-                        <span>
-                          บน <strong>iPhone / iPad</strong> ให้เปิดด้วย Safari → กดปุ่มแชร์ → เลือก{' '}
-                          <strong>“เพิ่มไปยังหน้าจอโฮม”</strong> แล้วเปิดแอปจากไอคอนเพื่ออนุญาตแจ้งเตือนบนหน้าจอ
-                        </span>
+                    {isDesktopActive && backgroundPushActive && (
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={schedulingDelayedTest}
+                          onClick={async () => {
+                            setSchedulingDelayedTest(true);
+                            await sendDelayedBackgroundTest(5);
+                            setSchedulingDelayedTest(false);
+                          }}
+                          className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#1F1815] border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          {schedulingDelayedTest
+                            ? 'กำลังตั้งเวลาส่ง...'
+                            : 'ทดสอบแบบปิดแท็บ (5 วิ)'}
+                        </button>
+                        <p className="text-[10.5px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                          ทิปสำหรับคอมพิวเตอร์: หลังกดปุ่มนี้สามารถปิดแท็บเว็บได้เลย · หากปิดโปรแกรมเบราว์เซอร์สนิท ระบบจะเก็บแจ้งเตือนไว้สูงสุด 24 ชม. และเด้งทันทีเมื่อเปิดเบราว์เซอร์ขึ้นใหม่
+                        </p>
                       </div>
                     )}
 
-                    {inIframe && capability !== 'granted' && (
-                      <p className="text-[10.5px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                        หมายเหตุ: หากเปิดในหน้าต่างพรีวิว (iframe) เบราว์เซอร์อาจจำกัดป๊อปอัปแจ้งเตือนของระบบ — แนะนำเปิดในแท็บเบราว์เซอร์เต็มหน้าจอเพื่อกดอนุญาต (ในหน้าเว็บยังเด้งเตือนให้ปกติ)
-                      </p>
+                    {/* Default state in top-level browser: direct 1-click OS permission button */}
+                    {capability === 'default' && (
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={requestingPermission}
+                          onClick={requestDesktopPermission}
+                          className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                        >
+                          <BellRing className="w-3.5 h-3.5" />
+                          {requestingPermission
+                            ? 'กำลังขอสิทธิ์จากเบราว์เซอร์...'
+                            : 'อนุญาตแจ้งเตือนแม้ปิดหน้าเว็บ (OS)'}
+                        </button>
+                        <p className="text-[10.5px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                          กดอนุญาตเพียงครั้งเดียว หลังจากนั้นสามารถปิดแท็บหรือลิงก์เว็บนี้ได้ ระบบจะยังส่งแจ้งเตือนเด้งขึ้นหน้าจอคอม/มือถือให้ครับ
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Embedded Preview Iframe Notice (not a user block!) */}
+                    {capability === 'iframe-blocked' && (
+                      <div className="rounded-xl bg-white dark:bg-[#1F1815] p-3 text-[11px] text-stone-600 dark:text-stone-300 space-y-2 border border-orange-200/80 dark:border-orange-900/40">
+                        <p className="font-bold text-[#1E1B18] dark:text-orange-50 leading-snug">
+                          ต้องการให้เด้งเตือนบนหน้าจอคอมแม้ปิดลิงก์เว็บ?
+                        </p>
+                        <p className="leading-relaxed">
+                          เปิดเว็บในแท็บเต็มหน้าจอ <strong>เพียง 1 ครั้ง</strong> เพื่อกดอนุญาตการแจ้งเตือน (หน้าต่างพรีวิวจะจำกัดสิทธิ์นี้) — หลังจากอนุญาตแล้วสามารถ<strong>ปิดลิงก์/แท็บเว็บได้เลย</strong> แจ้งเตือนจะยังเด้งขึ้นหน้าจอคอมและมือถือให้อัตโนมัติครับ
+                        </p>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <a
+                            href={currentPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex-1 py-2 px-3 rounded-lg bg-[#1E1B18] dark:bg-orange-500 hover:opacity-90 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            เปิดในแท็บเต็มหน้าจอ
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(currentPageUrl).catch(() => {});
+                              setCopiedUrl(true);
+                              window.setTimeout(() => setCopiedUrl(false), 2000);
+                            }}
+                            className="py-2 px-2.5 rounded-lg border border-orange-200 dark:border-orange-800 text-stone-700 dark:text-orange-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            {copiedUrl ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                คัดลอกแล้ว
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                คัดลอกลิงก์
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Genuine top-level browser denied guide */}
+                    {capability === 'denied' && (
+                      <div className="rounded-xl bg-white dark:bg-[#1F1815] p-3 text-[11px] text-stone-600 dark:text-stone-300 space-y-2 border border-amber-300/80 dark:border-amber-800/60">
+                        <div className="flex items-start gap-2">
+                          <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <p className="font-bold text-[#1E1B18] dark:text-orange-50">
+                              วิธีเปิดแจ้งเตือนนอกเบราว์เซอร์ (OS)
+                            </p>
+                            <p className="leading-relaxed">
+                              เบราว์เซอร์ไม่อนุญาตให้เว็บเปิดสิทธิ์เองหลังเคยถูกปิดกั้น (แต่<strong>แจ้งเตือนในหน้าเว็บ + เสียงยังทำงานปกติ</strong>) หากต้องการปลดล็อก:
+                            </p>
+                            <ol className="list-decimal pl-4 space-y-0.5 text-[10.5px] leading-relaxed">
+                              <li>
+                                <strong>คอม (Chrome/Edge):</strong> กดไอคอนตั้งค่าข้างซ้ายแถบ URL → เปิด <strong>การแจ้งเตือน</strong> เป็น <strong>อนุญาต</strong>
+                              </li>
+                              <li>
+                                <strong>มือถือ Android:</strong> แตะไอคอนข้างแถบ URL → สิทธิ์ → การแจ้งเตือน → อนุญาต
+                              </li>
+                              <li>
+                                <strong>Safari (Mac):</strong> การตั้งค่าเว็บไซต์ → การแจ้งเตือน → อนุญาต
+                              </li>
+                            </ol>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={rechecking}
+                          onClick={async () => {
+                            setRechecking(true);
+                            await recheckPermission();
+                            setRechecking(false);
+                          }}
+                          className="w-full py-1.5 px-3 rounded-lg bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200/70 text-amber-900 dark:text-amber-200 text-[11px] font-bold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${rechecking ? 'animate-spin' : ''}`} />
+                          ตรวจสอบสิทธิ์อีกครั้งหลังเปิดอนุญาต
+                        </button>
+                      </div>
+                    )}
+
+                    {/* iOS Safari non-standalone guide */}
+                    {capability === 'ios-needs-install' && (
+                      <div className="rounded-xl bg-white dark:bg-[#1F1815] p-3 text-[11px] text-stone-600 dark:text-stone-300 flex items-start gap-2 border border-orange-200/70 dark:border-orange-900/40">
+                        <Smartphone className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+                        <span>
+                          บน <strong>iPhone / iPad</strong> ให้เปิดด้วย Safari → กดปุ่มแชร์ → เลือก{' '}
+                          <strong>“เพิ่มไปยังหน้าจอโฮม”</strong> แล้วเปิดแอปจากไอคอนเพื่ออนุญาตแจ้งเตือนนอกเบราว์เซอร์ (ในเว็บยังแจ้งเตือนพร้อมเสียงได้ทันที)
+                        </span>
+                      </div>
                     )}
                   </div>
 

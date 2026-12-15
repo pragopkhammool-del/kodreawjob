@@ -1,4 +1,9 @@
 import ExcelJS from 'exceljs';
+import {
+  buildHrLookupWorkshopWorkbook,
+  buildPnd1kAutoVlookupWorkbook,
+  buildPnd1kSumifsCleanerWorkbook,
+} from './pndArticleExcelGenerator.ts';
 
 export interface GeneratedArticleFile {
   slug: string;
@@ -1009,6 +1014,18 @@ const ARTICLE_FILE_BUILDERS: Record<
   'ewf-payslip-comparison-2570': {
     filename: 'EWF_Payslip_Impact_Sample_2570.xlsx',
     build: buildPayslipSampleWorkbook,
+  },
+  'pnd1k-auto-vlookup-12months': {
+    filename: 'PND1K_Auto_Pull_PND1_12Months.xlsx',
+    build: buildPnd1kAutoVlookupWorkbook,
+  },
+  'pnd1k-sumifs-id-cleaner': {
+    filename: 'PND1K_SUMIFS_MultiRow_ID_Cleaner.xlsx',
+    build: buildPnd1kSumifsCleanerWorkbook,
+  },
+  'hr-accounting-formula-workshop': {
+    filename: 'HR_Accounting_Formula_Workshop.xlsx',
+    build: buildHrLookupWorkshopWorkbook,
   },
 };
 

@@ -123,6 +123,8 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'info';
   title: string;
   description?: string;
+  actionUrl?: string;
+  actionLabel?: string;
 }
 
 export interface ThemeConfig {

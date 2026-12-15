@@ -179,6 +179,22 @@ export const linkClicks = pgTable('link_clicks', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: serial('id').primaryKey(),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  userUid: text('user_uid'),
+  userAgent: text('user_agent'),
+  notifyDm: boolean('notify_dm').notNull().default(true),
+  notifyMentions: boolean('notify_mentions').notNull().default(true),
+  notifyComments: boolean('notify_comments').notNull().default(true),
+  notifyNewPosts: boolean('notify_new_posts').notNull().default(true),
+  notifySiteUpdates: boolean('notify_site_updates').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 // ================= SAAS BUSINESS ERP SUITE (20 MODULES) =================
 export const erpCompanies = pgTable('erp_companies', {
   id: serial('id').primaryKey(),

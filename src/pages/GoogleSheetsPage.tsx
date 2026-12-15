@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   HardHat,
   HelpCircle,
+  Loader2,
   MessageCircle,
   Search,
   Share2,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SocialShareLikeBar } from '../components/SocialShareLikeBar';
+import { resolveApiUrl } from '../lib/catalogClient';
 
 export interface TimesheetTemplateItem {
   id: string;
@@ -302,25 +304,43 @@ export function GoogleSheetsPage() {
     });
   }, [search, activeTab]);
 
-  const handleDownloadExcel = (item: TimesheetTemplateItem) => {
-    showToast({
-      type: 'success',
-      title: `ดาวน์โหลด ${item.filename}`,
-      description: 'กำลังบันทึกไฟล์ Excel (.xlsx) ลงในเครื่องของคุณ',
-    });
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-    const content = `PK\x03\x04\x14\x00\x06\x00\x08\x00\x00\x00!\x00Template: ${item.title}\nFormat: Microsoft Excel & Google Sheets Compatible (.xlsx)\nDownloaded from Kodraewjob Digital Marketplace\nColumns: ${item.columnsPreview.join(', ')}\n`;
-    const blob = new Blob([content], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = item.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleDownloadExcel = async (item: TimesheetTemplateItem) => {
+    if (downloadingId) return;
+    setDownloadingId(item.id);
+    try {
+      const url = resolveApiUrl(`/api/library-templates/${encodeURIComponent(item.id)}/download`);
+      const res = await fetch(url);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/vnd.openxmlformats-officedocument')) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = item.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+
+      showToast({
+        type: 'success',
+        title: `ดาวน์โหลด ${item.filename} สำเร็จ`,
+        description: 'ไฟล์ Excel (.xlsx) พร้อมสูตรคำนวณอัตโนมัติเปิดใช้งานได้ทันที',
+      });
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'ไม่สามารถดาวน์โหลดไฟล์ได้',
+        description: 'เกิดข้อผิดพลาดขณะสร้างไฟล์ กรุณาลองใหม่อีกครั้ง',
+      });
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const handleOpenGoogleSheets = (item: TimesheetTemplateItem) => {
@@ -687,11 +707,21 @@ export function GoogleSheetsPage() {
                   </a>
                   <button
                     type="button"
+                    disabled={downloadingId === item.id}
                     onClick={() => handleDownloadExcel(item)}
-                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow transition-colors"
+                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    ดาวน์โหลด (.xlsx)
+                    {downloadingId === item.id ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        กำลังสร้างไฟล์...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-3.5 h-3.5" />
+                        ดาวน์โหลด (.xlsx)
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

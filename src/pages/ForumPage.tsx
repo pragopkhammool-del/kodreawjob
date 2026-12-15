@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SendUserNotificationInput, useNotifications } from '../context/NotificationContext';
+import { openNotificationSettingsPanel } from '../components/NotificationBell';
 import { extractMentionedProfiles } from '../lib/browserNotifications';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
@@ -656,10 +657,13 @@ export function ForumPage() {
     showToast,
   } = useApp();
   const {
+    capability,
+    isAlertEnabled,
     isDesktopActive,
     requestingPermission,
     requestDesktopPermission,
     sendUserNotification,
+    notifyNewPostPush,
   } = useNotifications();
 
   const [tab, setTab] = useState<ForumTab>('feed');
@@ -1106,6 +1110,14 @@ export function ForumPage() {
         });
       });
 
+      // Notify subscribed desktop/mobile devices in background even when the site tab is closed
+      void notifyNewPostPush({
+        postId: postRef.id,
+        authorName: currentName,
+        content: trimmedContent,
+        contextName: selectedContext.name,
+      });
+
       setPostContent('');
       setPostImageUrl(null);
       setPostAudioUrl(null);
@@ -1457,11 +1469,23 @@ export function ForumPage() {
               <button
                 type="button"
                 disabled={requestingPermission}
-                onClick={requestDesktopPermission}
+                onClick={() => {
+                  if (capability === 'default' || !isAlertEnabled) {
+                    void requestDesktopPermission();
+                  } else {
+                    openNotificationSettingsPanel();
+                  }
+                }}
                 className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#2A201B] border border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
               >
                 <BellRing className="w-3.5 h-3.5 text-orange-500" />
-                {requestingPermission ? 'กำลังขอสิทธิ์...' : 'เปิดแจ้งเตือนบนหน้าจอ'}
+                {requestingPermission
+                  ? 'กำลังขอสิทธิ์...'
+                  : capability === 'default'
+                    ? 'เปิดแจ้งเตือนบนหน้าจอ'
+                    : isAlertEnabled
+                      ? 'ตั้งค่าแจ้งเตือน (ในเว็บเปิดอยู่)'
+                      : 'เปิดแจ้งเตือน'}
               </button>
             )}
             {selectedContext.type !== 'feed' && (
